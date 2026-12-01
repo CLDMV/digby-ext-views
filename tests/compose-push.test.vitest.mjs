@@ -20,11 +20,17 @@
  * frozen data, not a live call into views.
  */
 
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { composeTestHost } from "@cldmv/rummage/testing";
 import { self } from "@cldmv/rummage/runtime";
 import { UUID } from "@cldmv/rummage/uuid";
-import { storeDir, sqliteDir, serverDir, seedFixture, ANN } from "./helpers/compose.mjs";
+import { pathToFileURL } from "node:url";
+import path from "node:path";
+import { storeDir, sqliteDir, serverDir, seedFixture, ANN, ACTIONS } from "./helpers/compose.mjs";
+
+// The server's OWN pointer (the V4a review's PC1): importing the server's lib state module in-process resolves the
+// very same module instance the composed server uses, so `current("views")` IS the pointer views pushed into.
+const serverState = await import(pathToFileURL(path.join(serverDir, "src", "lib", "state.mjs")).href);
 
 let t;
 beforeAll(async () => {
@@ -33,7 +39,7 @@ beforeAll(async () => {
 		packages: [storeDir, sqliteDir, serverDir],
 		store: "sqlite",
 		app: "digby",
-		actions: { transactions: true, effects: true, queue: true },
+		actions: ACTIONS,
 		overrides: { "digby.views": { settings: { privateRanges: { default: await seedFixture() } } } }
 	});
 	await t.scheduler.run("digby-ext-views.compile.boot");
@@ -56,19 +62,49 @@ describe("the push lands (§6.5)", () => {
 		// 192.0.2.7 sits in the fixture table, so it is LAN; it matches no view's sources, so the default serves it.
 		expect(out.view).toBe("public");
 		expect(out.isLan).toBe(true);
-		// The version the server accepted is the version views pushed: a second set with the same snapshot would
-		// answer the same version; the pointer's version is read back through status.push (the server publishes no
-		// getter — S1's shape).
+		// The version the server accepted is the version views pushed — read back from the SERVER's own pointer, not
+		// from views' bookkeeping: the tick records the push answer's version (the V4a review's must-fix 2), and a
+		// no-op push leaves the server's pointer behind (mutation M2 goes red on this line).
 		expect(status.push.version).toBe(local.version);
+		expect(serverState.current("views")).toBe(local);
 	});
 
-	it("a write → the changed job → a push with version + 1", async () => {
+	it("a write → the changed job → a push with version + 1, and the server's pointer follows", async () => {
 		const before = (await t.api.views.status()).version;
 		await t.as(ANN).invoke("records.apply", { recordType: "view", op: "create", id: UUID.TB().toString(), fields: { name: "pushed", order: 500, match: { sources: ["203.0.113.0/24"], listeners: [], networks: [] }, recursion: false, internal: false, transfers: false, blocking: null, description: null } });
 		await t.scheduler.run("digby-ext-views.compile.changed");
 		const status = await t.api.views.status();
 		expect(status.version).toBe(before + 1);
 		expect(status.push).toMatchObject({ ok: true, version: before + 1 });
+		// The server's pointer holds the SAME frozen object views pushed (mutation M2 goes red here too).
+		const local = await t.api.views.snapshot();
+		expect(serverState.current("views")).toBe(local);
+		expect(serverState.current("views").version).toBe(before + 1);
+	});
+
+	it("the compile leaf answers { ok, version } through the tick (§8.1, the V4a review's must-fix 4)", async () => {
+		const before = (await t.api.views.status()).version;
+		// A write makes the pass worth swapping; compile() marks dirty and awaits the first pass that starts after
+		// the call — fire the changed job so one runs.
+		await t.as(ANN).invoke("records.apply", { recordType: "view", op: "create", id: UUID.TB().toString(), fields: { name: "compiled", order: 430, match: { sources: ["203.0.113.0/24"], listeners: [], networks: [] }, recursion: false, internal: false, transfers: false, blocking: null, description: null } });
+		const pending = t.api.views.compile();
+		await t.scheduler.run("digby-ext-views.compile.changed");
+		const out = await pending;
+		expect(out).toEqual({ ok: true, version: before + 1 });
+	});
+
+	it("the compile leaf rejects when the pass faults (§8.1)", async () => {
+		const unwrap = t.fault("host.records.query", { throw: new Error("the store is not ready"), when: (_a, { caller }) => caller === "@cldmv/digby-ext-views" });
+		try {
+			const pending = t.api.views.compile();
+			await t.scheduler.run("digby-ext-views.compile.changed");
+			await expect(pending).rejects.toThrow(/not ready/);
+			// The faulted pass leaves the 5 s backoff holding the tick off — move the harness clock past it so the
+			// later tests' changed jobs run.
+			vi.setSystemTime(Date.now() + 6_000);
+		} finally {
+			unwrap();
+		}
 	});
 
 	it("a view-default update → a push (M1)", async () => {
@@ -89,16 +125,25 @@ describe("the push lands (§6.5)", () => {
 	});
 
 	it("a publicRecursion flip through the settings write re-pushes, with recursion false and RECURSION_SUPPRESSED for a stored recursive non-internal view", async () => {
-		// A stored recursive non-internal view cannot be created with the switch off — flip the switch on first.
+		// A stored recursive non-internal view cannot be created with the switch off — flip the switch on, write it,
+		// and let a settling run leave the tick CLEAN: the flip-back's only possible mark is the settings
+		// subscription (§6.1 step 7), which is what this test proves.
 		await t.storage.settings.set("digby.views", "publicRecursion", true);
-		await t.scheduler.run("digby-ext-views.compile.changed");
 		await t.as(ANN).invoke("records.apply", { recordType: "view", op: "create", id: UUID.TB().toString(), fields: { name: "openrec", order: 450, match: { sources: ["*"], listeners: [], networks: [] }, recursion: true, internal: false, transfers: false, blocking: null, description: null } });
 		await t.scheduler.run("digby-ext-views.compile.changed");
+		await t.scheduler.run("digby-ext-views.compile.changed"); // settling: the tick is clean before the flip
 		const before = (await t.api.views.status()).version;
-		// The flip: effective recursion of a public-recursive view goes off — the fingerprint moves, the push follows.
 		await t.storage.settings.set("digby.views", "publicRecursion", false);
-		await t.scheduler.run("digby-ext-views.compile.changed");
-		const status = await t.api.views.status();
+		// The settings change is announced asynchronously OF the write (with effects on, the emit rides the actions
+		// queue and the listener runs as an action of its own) — poll: fire the changed job, give the announce a
+		// moment, until the pass the mark triggers has run.
+		let status;
+		for (let attempt = 0; attempt < 10; attempt++) {
+			await t.scheduler.run("digby-ext-views.compile.changed");
+			status = await t.api.views.status();
+			if (status.version === before + 1) break;
+			await new Promise((resolve) => setTimeout(resolve, 100));
+		}
 		expect(status.version).toBe(before + 1);
 		const snapshot = await t.api.views.snapshot();
 		expect(snapshot.views.openrec).toMatchObject({ name: "openrec", recursion: false });
@@ -111,15 +156,16 @@ describe("the push lands (§6.5)", () => {
 		try {
 			await t.as(ANN).invoke("records.apply", { recordType: "view", op: "create", id: UUID.TB().toString(), fields: { name: "faulty", order: 440, match: { sources: ["203.0.113.0/24"], listeners: [], networks: [] }, recursion: false, internal: false, transfers: false, blocking: null, description: null } });
 			await t.scheduler.run("digby-ext-views.compile.changed");
+			// The every-job may win the race to serve the mark — poll for the swap rather than reading once.
+			await expect.poll(async () => (await t.api.views.status()).version, { timeout: 10_000, interval: 100 }).toBe(before + 1);
 			const status = await t.api.views.status();
-			expect(status.version).toBe(before + 1); // the snapshot swapped locally
 			expect(status.push).toMatchObject({ ok: false, code: "BAD_SNAPSHOT" });
 		} finally {
 			unwrap();
 		}
-		// After the backoff the next tick re-pushes the current snapshot — no record write between. The backoff is
-		// 5 s of real clock (the jobs run with the host's now), so wait it out before firing the retry.
-		await new Promise((resolve) => setTimeout(resolve, 5_200));
+		// After the backoff the next tick re-pushes the current snapshot — no record write between. The harness owns
+		// the clock, so move it past the 5 s backoff instead of waiting real time.
+		vi.setSystemTime(Date.now() + 6_000);
 		const writes = (await t.api.views.list()).views.length;
 		await t.scheduler.run("digby-ext-views.compile.changed");
 		const status = await t.api.views.status();

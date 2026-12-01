@@ -22,6 +22,7 @@
  */
 
 import { describe, expect, it } from "vitest";
+import { refuse } from "../../src/lib/errors.mjs";
 import { normalizeStored, toAnswer, validateDefaultWrite, validateViewWrite } from "../../src/lib/rules.mjs";
 
 /** A stored `view` row, normalized shape. */
@@ -409,6 +410,87 @@ describe("normalizeStored's source canonicalization", () => {
 	it("a stored /0 pair collapses to * like the write path (r2 should-fix 2)", () => {
 		const stored = normalizeStored({ id: "v1", name: "lan", order: 10, match: { sources: ["0.0.0.0/0", "::/0"], listeners: [], networks: [] }, recursion: false, internal: false });
 		expect(stored.match.sources).toEqual(["*"]);
+	});
+});
+
+describe("normalizeStored: the stored shape's own refusals (§6.4 step 3)", () => {
+	const base = { id: "v1", name: "lan", order: 10, match: { sources: ["192.0.2.0/24"], listeners: [], networks: [] }, recursion: false, internal: true, transfers: false, blocking: null, description: null };
+	const refused = (row, code) => {
+		let err;
+		try {
+			normalizeStored(row);
+		} catch (caught) {
+			err = caught;
+		}
+		expect(err?.code, `normalizeStored(${JSON.stringify(row).slice(0, 80)}…) refused`).toBe(code);
+	};
+
+	it("BAD_NAME on a name that fails the grammar", () => {
+		refused({ ...base, name: "Bad Name" }, "BAD_NAME");
+	});
+
+	it("RESERVED_NAME on all", () => {
+		refused({ ...base, name: "all" }, "RESERVED_NAME");
+	});
+
+	it("BAD_ORDER on a non-integer order", () => {
+		refused({ ...base, order: 1.5 }, "BAD_ORDER");
+	});
+
+	it("BAD_VIEW on a match that is not a plain object", () => {
+		refused({ ...base, match: "192.0.2.0/24" }, "BAD_VIEW");
+		refused({ ...base, match: { ...base.match, listeners: "udp-lan" } }, "BAD_VIEW");
+	});
+
+	it("NETWORKS_NOT_YET on a stored network", () => {
+		refused({ ...base, match: { ...base.match, networks: ["x"] } }, "NETWORKS_NOT_YET");
+	});
+
+	it("BAD_SOURCES on * beside a CIDR", () => {
+		refused({ ...base, match: { ...base.match, sources: ["*", "192.0.2.0/24"] } }, "BAD_SOURCES");
+	});
+
+	it("DUPLICATE_SOURCE on a stored duplicate", () => {
+		refused({ ...base, match: { ...base.match, sources: ["192.0.2.0/24", "192.0.2.0/24"] } }, "DUPLICATE_SOURCE");
+	});
+
+	it("BAD_LISTENER on a listener that fails the grammar, and on a duplicate", () => {
+		refused({ ...base, match: { ...base.match, listeners: ["UDP-LAN"] } }, "BAD_LISTENER");
+		refused({ ...base, match: { ...base.match, listeners: ["udp-lan", "udp-lan"] } }, "BAD_LISTENER");
+	});
+
+	it("BAD_RECURSION and BAD_INTERNAL on non-boolean stored flags", () => {
+		refused({ ...base, recursion: "yes" }, "BAD_RECURSION");
+		refused({ ...base, internal: 1 }, "BAD_INTERNAL");
+	});
+
+	it("TRANSFERS_NOT_YET and BLOCKING_NOT_YET on slice-1 fields", () => {
+		refused({ ...base, transfers: true }, "TRANSFERS_NOT_YET");
+		refused({ ...base, blocking: {} }, "BLOCKING_NOT_YET");
+	});
+
+	it("BAD_DESCRIPTION on an over-long or control-character description", () => {
+		refused({ ...base, description: "x".repeat(501) }, "BAD_DESCRIPTION");
+		refused({ ...base, description: "a\nb" }, "BAD_DESCRIPTION");
+	});
+
+	it("TOO_MANY on a stored row over the source or listener budget", () => {
+		refused({ ...base, match: { sources: Array.from({ length: 1025 }, (_, i) => `2001:db8::${i.toString(16)}/128`), listeners: [], networks: [] } }, "TOO_MANY");
+		refused({ ...base, match: { sources: [], listeners: Array.from({ length: 33 }, (_, i) => `listener${i}`), networks: [] } }, "TOO_MANY");
+	});
+});
+
+describe("refuse (§15.3)", () => {
+	it("throws a ViewError with the code, message and context", () => {
+		try {
+			refuse("BAD_NAME", "no name", { field: "name", view: "lan" });
+			expect.unreachable();
+		} catch (err) {
+			expect(err.code).toBe("BAD_NAME");
+			expect(err.message).toBe("no name");
+			expect(err.field).toBe("name");
+			expect(err.view).toBe("lan");
+		}
 	});
 });
 

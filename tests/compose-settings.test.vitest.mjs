@@ -22,7 +22,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { composeTestHost } from "@cldmv/rummage/testing";
 import { self } from "@cldmv/rummage/runtime";
-import { storeDir, sqliteDir, serverDir, seedFixture } from "./helpers/compose.mjs";
+import { storeDir, sqliteDir, serverDir, seedFixture, ACTIONS } from "./helpers/compose.mjs";
 
 describe("with the fixture override (§17.6)", () => {
 	let t;
@@ -32,7 +32,7 @@ describe("with the fixture override (§17.6)", () => {
 			packages: [storeDir, sqliteDir, serverDir],
 			store: "sqlite",
 			app: "digby",
-			actions: { transactions: true, effects: true, queue: true },
+			actions: ACTIONS,
 			overrides: { "digby.views": { settings: { privateRanges: { default: await seedFixture() } } } }
 		});
 		await t.scheduler.run("digby-ext-views.compile.boot");
@@ -69,7 +69,7 @@ describe("with no override (§17.6)", () => {
 			packages: [storeDir, sqliteDir, serverDir],
 			store: "sqlite",
 			app: "digby",
-			actions: { transactions: true, effects: true, queue: true }
+			actions: ACTIONS
 		});
 	}, 300_000);
 	afterAll(() => t?.close());
@@ -85,5 +85,10 @@ describe("with no override (§17.6)", () => {
 		const out = await t.api.views.classify({ client: "192.0.2.7", listener: null });
 		expect(out.view).toBe("public");
 		expect(out.isLan).toBe(false);
+	});
+
+	it("classify refuses BAD_ADDRESS and BAD_LISTENER, shaped as answers (§8.1)", async () => {
+		await expect(t.api.views.classify({ client: "not-an-address", listener: null })).rejects.toMatchObject({ code: "BAD_ADDRESS" });
+		await expect(t.api.views.classify({ client: "192.0.2.7", listener: 5 })).rejects.toMatchObject({ code: "BAD_LISTENER" });
 	});
 });

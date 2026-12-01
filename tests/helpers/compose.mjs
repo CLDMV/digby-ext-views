@@ -41,8 +41,11 @@ export async function seedFixture() {
 	return [...FIXTURE, ...SEED_VIEWS.flatMap((view) => view.match.sources)];
 }
 
+/** The composed suites' actions shape (§17.6). */
+export const ACTIONS = Object.freeze({ observe: true, transactions: true, effects: true });
+
 /** The SOA of the fixture zones. */
 export const SOA = Object.freeze({ mname: "ns1.example.com.", rname: "host.example.com.", serial: 2026120100, refresh: 7200, retry: 900, expire: 1209600, minimum: 3600 });
 
 /** The harness's default identity. */
-export const ANN = Object.freeze({ sub: "p_ada", email: "ada@acme.test", deviceId: "d_ada", isAdmin: true, roles: [] });
+export const ANN = Object.freeze({ sub: "p_ada", email: "ada@example.com", deviceId: "d_ada", isAdmin: true, roles: [] });

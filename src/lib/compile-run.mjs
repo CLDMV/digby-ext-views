@@ -97,6 +97,10 @@ export async function compileViews({ query, readSetting, now = () => new Date(),
 	const kept = ordered.slice(0, VIEW_LIMIT);
 	for (const dropped of ordered.slice(VIEW_LIMIT)) warnings.push({ code: "TOO_MANY", id: dropped.id, message: "the row is outside the 64-view budget and is skipped" });
 	let total = kept.reduce((sum, row) => sum + entryCount(row), 0);
+	// The entry-budget drop is defensive: unreachable from stored data, because normalizeStored caps each row at
+	// SOURCE_LIMIT (1024) sources and the 64-view budget caps the rows, and 64 × 1024 is exactly ENTRY_LIMIT — no
+	// row set that passes the stored shape can exceed the entry total.
+	/* v8 ignore next 5 */
 	while (total > ENTRY_LIMIT && kept.length > 1) {
 		const dropped = kept.pop(); // never the default: it sorts first
 		total -= entryCount(dropped);

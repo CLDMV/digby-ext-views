@@ -24,7 +24,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { composeTestHost } from "@cldmv/rummage/testing";
 import { self } from "@cldmv/rummage/runtime";
 import { UUID } from "@cldmv/rummage/uuid";
-import { storeDir, sqliteDir, serverDir, zonesDir, seedFixture, SOA, ANN } from "./helpers/compose.mjs";
+import { storeDir, sqliteDir, serverDir, zonesDir, seedFixture, SOA, ANN, ACTIONS } from "./helpers/compose.mjs";
 
 const NS = 2;
 const A = 1;
@@ -36,7 +36,7 @@ beforeAll(async () => {
 		packages: [storeDir, sqliteDir, serverDir, zonesDir],
 		store: "sqlite",
 		app: "digby",
-		actions: { transactions: true, effects: true, queue: true },
+		actions: ACTIONS,
 		overrides: {
 			"digby.views": { settings: { privateRanges: { default: await seedFixture() } } },
 			"digby.zones": { settings: { privateRanges: { default: await seedFixture() } } }
@@ -67,6 +67,30 @@ describe("the delete-validate reads zones' references (§3.3, §3.4, §17.4)", (
 		await t.as(ANN).invoke("records.apply", { recordType: "view", op: "create", id: UUID.TB().toString(), fields: { name: "forward-only", order: 300, match: { sources: [], listeners: [], networks: [] }, recursion: false, internal: false, transfers: false, blocking: null, description: null } });
 		const only = (await t.api.views.list()).views.find((row) => row.name === "forward-only");
 		await expect(t.as(ANN).invoke("records.apply", { recordType: "view", op: "delete", id: only.id })).rejects.toMatchObject({ code: "VIEW_IN_USE", field: "name" });
+	});
+
+	it("a batch [update another view, delete lan] is refused VIEW_IN_USE and writes neither (§17.6)", async () => {
+		await t.as(ANN).invoke("records.apply", { recordType: "view", op: "create", id: UUID.TB().toString(), fields: { name: "batchmate", order: 320, match: { sources: [], listeners: [], networks: [] }, recursion: false, internal: false, transfers: false, blocking: null, description: null } });
+		const { views } = await t.api.views.list();
+		const mate = views.find((row) => row.name === "batchmate");
+		const lan = views.find((row) => row.name === "lan");
+		const before = views.length;
+		await expect(
+			t.as(ANN).invoke("records.apply", {
+				recordType: "view",
+				op: "batch",
+				items: [
+					{ op: "update", id: mate.id, fields: { description: "touched" } },
+					{ op: "delete", id: lan.id }
+				]
+			})
+		).rejects.toMatchObject({ code: "VIEW_IN_USE" });
+		// All-or-none: the update is rolled back with the refused delete.
+		const after = await t.api.views.list();
+		expect(after.views).toHaveLength(before);
+		expect(after.views.find((row) => row.name === "batchmate").description).toBeNull();
+		// Clean the helper view up so the later cases see the fixture shape.
+		await t.as(ANN).invoke("records.apply", { recordType: "view", op: "delete", id: mate.id });
 	});
 
 	it("a delete of a view zones does not reference succeeds", async () => {

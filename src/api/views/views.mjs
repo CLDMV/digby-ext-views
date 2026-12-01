@@ -23,10 +23,11 @@ const TICK_MS = 250;
 const BOOT_JOB = "digby-ext-views.compile.boot";
 const CHANGED_JOB = "digby-ext-views.compile.changed";
 
-/** This activation's teardown: the two subscriptions and this activation's two scheduler jobs. */
+/** This activation's teardown: the two subscriptions, this activation's two scheduler jobs, and the tick. */
 const _offs = [];
 let _bootJob = null;
 let _changedJob = null;
+let _tick = null;
 
 export const name = "views";
 
@@ -68,6 +69,7 @@ export function activate(context) {
 		push,
 		readSetting: (name) => settingsGet(name)
 	});
+	_tick = tickState;
 	setTick(tickState);
 
 	// THE OWN-SETTINGS SUBSCRIPTION (§6.1 step 7): a `privateRanges` or `publicRecursion` change marks the tick
@@ -102,10 +104,14 @@ export function activate(context) {
 export function deactivate() {
 	// Tear down anything not auto-disposed: the two subscriptions and this activation's two jobs (the host
 	// scheduler is shared across extensions — its jobs are not cancelled at an extension's deactivate, only at host
-	// shutdown).
+	// shutdown), and the tick itself: no run past this seeds, swaps or pushes, and a pending `compile()` waiter
+	// rejects (the V4a review's must-fix 3) — the slot is cleared with it.
 	while (_offs.length) _offs.pop()?.();
 	_bootJob?.cancel();
 	_bootJob = null;
 	_changedJob?.cancel();
 	_changedJob = null;
+	_tick?.stop();
+	_tick = null;
+	setTick(null);
 }

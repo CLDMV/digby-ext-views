@@ -21,12 +21,12 @@
  * server; the real zones joins in compose-zones.
  */
 
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { composeTestHost } from "@cldmv/rummage/testing";
 import { self } from "@cldmv/rummage/runtime";
 import { UUID } from "@cldmv/rummage/uuid";
-import { SEED_VIEWS } from "../src/lib/seed.mjs";
-import { storeDir, sqliteDir, serverDir, seedFixture, ANN } from "./helpers/compose.mjs";
+import { SEED_VIEWS, SEED_DEFAULT } from "../src/lib/seed.mjs";
+import { storeDir, sqliteDir, serverDir, seedFixture, ANN, ACTIONS } from "./helpers/compose.mjs";
 
 let t;
 beforeAll(async () => {
@@ -35,7 +35,7 @@ beforeAll(async () => {
 		packages: [storeDir, sqliteDir, serverDir],
 		store: "sqlite",
 		app: "digby",
-		actions: { transactions: true, effects: true, queue: true },
+		actions: ACTIONS,
 		overrides: { "digby.views": { settings: { privateRanges: { default: await seedFixture() } } } }
 	});
 	await t.scheduler.run("digby-ext-views.compile.boot");
@@ -43,16 +43,37 @@ beforeAll(async () => {
 afterAll(() => t?.close());
 
 /** Write one `view` row straight into the store, outside validate — the shape only the pass's skip paths can see. */
-function storeRow(id, fields) {
-	t.storage.raw.prepare("UPDATE store__records SET data = ? WHERE record_type = 'view' AND id = ?").run(JSON.stringify(fields), id);
+function storeRow(harness, id, fields) {
+	harness.storage.raw.prepare("UPDATE store__records SET data = ? WHERE record_type = 'view' AND id = ?").run(JSON.stringify(fields), id);
+}
+
+/** Run ONE compile pass through the compile leaf, deterministically: a raw store write bypasses the record bus, so
+ * no mark can be raced safely against the every-job — `compile()` marks dirty and awaits its own pass. A transient
+ * action restart faults the pass and backs the tick off for 5 s; move the harness clock past it and retry. */
+async function compilePass(harness) {
+	for (let attempt = 0; attempt < 4; attempt++) {
+		try {
+			return await harness.api.views.compile(); // { ok, version }
+		} catch {
+			vi.setSystemTime(Date.now() + 6_000); // past the 5 s backoff the fault set
+		}
+	}
+	throw new Error("the compile pass kept faulting");
 }
 
 const VIEW_FIELDS = (name, order, sources = []) => ({ name, order, match: { sources, listeners: [], networks: [] }, recursion: false, internal: false, transfers: false, blocking: null, description: null });
 
 describe("the boot job seeds, compiles and pushes (§6.6)", () => {
-	it("the store holds exactly SEED_VIEWS plus the singleton, and the snapshot answers", async () => {
-		const { views } = await t.api.views.list();
+	it("the store holds exactly SEED_VIEWS plus the singleton — full shapes — and the snapshot answers", async () => {
+		const { views, default: defaultName, defaultRow } = await t.api.views.list();
 		expect(views.map((row) => row.name).sort()).toEqual([...SEED_VIEWS.map((view) => view.name)].sort());
+		// Each row's shape fields match the imported seed entry exactly (§17.6), and the singleton names SEED_DEFAULT.
+		for (const view of SEED_VIEWS) {
+			const row = views.find((candidate) => candidate.name === view.name);
+			expect(row, `the seeded row ${view.name}`).toMatchObject({ ...view, match: { ...view.match } });
+		}
+		expect(defaultName).toBe(SEED_DEFAULT);
+		expect(defaultRow).toMatchObject({ view: SEED_DEFAULT });
 		const snapshot = await t.api.views.snapshot();
 		expect(snapshot).not.toBeNull();
 		// 192.0.2.7 sits in the fixture table (LAN) and matches no view's sources — the default serves it.
@@ -63,18 +84,22 @@ describe("the boot job seeds, compiles and pushes (§6.6)", () => {
 	});
 
 	it("firing the boot job again after editing public's description and deleting lan writes nothing", async () => {
-		const { views: rows } = await t.api.views.list();
+		const { views: rows, defaultRow } = await t.api.views.list();
 		const lan = rows.find((row) => row.name === "lan");
+		const publicRow = rows.find((row) => row.name === "public");
+		const before = (await t.api.views.list()).views.length;
+		// Edit public's description (a seed the operator touched) and delete lan.
+		await t.as(ANN).invoke("records.apply", { recordType: "view", op: "update", id: publicRow.id, fields: { description: "operator edited" } });
 		await t.as(ANN).invoke("records.apply", { recordType: "view", op: "delete", id: lan.id });
 		// The boot job is a once-job — consumed by beforeAll's run; the changed job runs the same pass.
 		await t.scheduler.run("digby-ext-views.compile.changed");
-		// The seed is stateless: no apply had anything to write — lan stays deleted and the singleton keeps pointing
-		// at it (which now names no live view), so the pass warns NO_DEFAULT and the fallback serves (§6.6: edited
-		// or deleted seeds stay that way).
+		// The seed is stateless (§6.6): nothing was re-written — lan stays deleted (2 rows left), the edited
+		// description stays, and the singleton still names the live public.
 		const { views } = await t.api.views.list();
+		expect(views).toHaveLength(before - 1);
 		expect(views.some((row) => row.name === "lan")).toBe(false);
-		// And the singleton still names public, which is live: the default serves.
-		expect((await t.api.views.list()).default).toBe("public");
+		expect(views.find((row) => row.name === "public").description).toBe("operator edited");
+		expect(defaultRow.view).toBe("public");
 	});
 });
 
@@ -151,8 +176,8 @@ describe("the stored-data cases, written outside validate (§17.6)", () => {
 	it("a bad source row is skipped with BAD_STORED_VIEW and the others classify as before", async () => {
 		const id = UUID.TB().toString();
 		await t.as(ANN).invoke("records.apply", { recordType: "view", op: "create", id, fields: VIEW_FIELDS("broken", 600) });
-		storeRow(id, { ...VIEW_FIELDS("broken", 600), match: { sources: "192.0.2.0/24", listeners: [], networks: [] } });
-		await t.scheduler.run("digby-ext-views.compile.changed");
+		storeRow(t, id, { ...VIEW_FIELDS("broken", 600), match: { sources: "192.0.2.0/24", listeners: [], networks: [] } });
+		await compilePass(t); // the raw write bypasses the bus — run the pass through the compile leaf
 		const status = await t.api.views.status();
 		expect(status.warnings.some((warning) => warning.code === "BAD_STORED_VIEW" && warning.id === id)).toBe(true);
 		const snapshot = await t.api.views.snapshot();
@@ -164,7 +189,7 @@ describe("the stored-data cases, written outside validate (§17.6)", () => {
 		// DR-5 refuses deleting the singleton through the write path — the case is a row deleted OUTSIDE validate:
 		// the raw engine deletes the stored row outright.
 		t.storage.raw.prepare("DELETE FROM store__records WHERE record_type = 'view-default'").run();
-		await t.scheduler.run("digby-ext-views.compile.changed");
+		await compilePass(t); // the raw delete bypasses the bus — run the pass through the compile leaf
 		const status = await t.api.views.status();
 		expect(status.warnings.some((warning) => warning.code === "NO_DEFAULT")).toBe(true);
 		const snapshot = await t.api.views.snapshot();
@@ -173,8 +198,10 @@ describe("the stored-data cases, written outside validate (§17.6)", () => {
 
 	it("every row bad gives NO_VIEWS", async () => {
 		const { views: rows } = await t.api.views.list();
-		for (const row of rows) storeRow(row.id, { ...VIEW_FIELDS("Bad Name", row.order ?? 10) });
-		await t.scheduler.run("digby-ext-views.compile.changed");
+		// Corrupt every row raw — a raw write bypasses the record bus, so the mark comes from the settings
+		// subscription AFTER the last corruption, with no every-job race in between.
+		for (const row of rows) storeRow(t, row.id, { ...VIEW_FIELDS("Bad Name", row.order ?? 10) });
+		await compilePass(t); // after the last corruption: run the pass through the compile leaf
 		const status = await t.api.views.status();
 		expect(status.warnings.some((warning) => warning.code === "NO_VIEWS")).toBe(true);
 		const snapshot = await t.api.views.snapshot();
@@ -201,11 +228,44 @@ describe("the stored-data cases, written outside validate (§17.6)", () => {
 		// Give the default the highest order, so the sort provably keeps it first (§6.4 step 5).
 		const publicRow = (await t.api.views.list()).views.find((row) => row.name === "public");
 		await t.run(() => self.host.records.apply({ recordType: "view", op: "update", id: publicRow.id, fields: { order: 1_000_000 } }));
-		await t.scheduler.run("digby-ext-views.compile.changed");
+		await compilePass(t); // deterministic: the pass through the compile leaf
 		const status = await t.api.views.status();
 		expect(status.warnings.filter((warning) => warning.code === "TOO_MANY")).toHaveLength(1);
 		const snapshot = await t.api.views.snapshot();
 		expect(Object.keys(snapshot.views)).toHaveLength(64);
 		expect(snapshot.views.public).toBeDefined(); // the default kept first
+	});
+});
+
+describe("an activate over only bad rows (§17.6)", () => {
+	// Its own host, and the boot job is NOT fired in beforeAll: the first pass must be the boot, over a store that
+	// holds only rows that fail their shape rules — the fresh-activate shape the case names.
+	let t2;
+	beforeAll(async () => {
+		await t?.close(); // one host per process — the earlier suites are done; close before composing
+		t = null;
+		t2 = await composeTestHost({
+			ext: new URL("..", import.meta.url),
+			packages: [storeDir, sqliteDir, serverDir],
+			store: "sqlite",
+			app: "digby",
+			actions: ACTIONS,
+			overrides: { "digby.views": { settings: { privateRanges: { default: await seedFixture() } } } }
+		});
+	}, 300_000);
+	afterAll(() => t2?.close());
+
+	it("the first pass skips them all, warns NO_VIEWS, and still pushes the fallback snapshot", async () => {
+		const id = UUID.TB().toString();
+		await t2.as(ANN).invoke("records.apply", { recordType: "view", op: "create", id, fields: VIEW_FIELDS("broken", 600) });
+		storeRow(t2, id, { ...VIEW_FIELDS("broken", 600), match: { sources: "192.0.2.0/24", listeners: [], networks: [] } });
+		// The boot once-job's name is consumed per process (the first host ran it) — the changed job's first run is
+		// this host's boot pass: the state was cleared at activate, so it seeds, compiles and pushes from scratch.
+		await compilePass(t2);
+		const status = await t2.api.views.status();
+		expect(status.warnings.some((warning) => warning.code === "NO_VIEWS")).toBe(true);
+		expect(status.push).toMatchObject({ ok: true, version: 1 });
+		const snapshot = await t2.api.views.snapshot();
+		expect(snapshot.classify("192.0.2.7", null).view).toBe("(fallback)");
 	});
 });

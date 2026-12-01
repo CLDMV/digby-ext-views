@@ -85,16 +85,16 @@ describe("the run steps (§6.3)", () => {
 	it("the initial state is dirty and seed-pending; a run seeds, compiles and pushes", async () => {
 		clearState();
 		const { tick, pushed } = seededTick();
-		expect(tick.flags()).toEqual({ dirty: true, seedPending: true, pushPending: false });
+		expect(tick.flags()).toMatchObject({ dirty: true, seedPending: true, pushPending: false });
 		await tick.run();
 		// The run that WROTE keeps seedPending set (§6.6: it clears once neither apply has anything to write — the
 		// next run's fresh reads find the rows and clear it).
-		expect(tick.flags()).toEqual({ dirty: false, seedPending: true, pushPending: false });
+		expect(tick.flags()).toMatchObject({ dirty: false, seedPending: true, pushPending: false });
 		expect(snapshot()).not.toBeNull();
 		expect(pushed).toHaveLength(1);
 		expect(pushed[0].kind).toBe("views");
 		await tick.run();
-		expect(tick.flags()).toEqual({ dirty: false, seedPending: false, pushPending: false });
+		expect(tick.flags()).toMatchObject({ dirty: false, seedPending: false, pushPending: false });
 	});
 
 	it("a pass over existing rows with no write still compiles at boot: the snapshot exists after the first run", async () => {
@@ -120,25 +120,103 @@ describe("the run steps (§6.3)", () => {
 		expect(tick.flags().dirty).toBe(false);
 	});
 
-	it("single flight: a run while one is pending returns at once and only marks dirty", async () => {
+	it("a clean tick runs no pass: the dirty gate (the V4a review's must-fix 1)", async () => {
+		clearState();
+		let reads = 0;
+		const store = fakeStore();
+		const countingQuery = async (type) => {
+			reads += 1;
+			return store.query(type);
+		};
+		const tick = createTick({ query: countingQuery, apply: store.apply, push: fakePush().push, readSetting: readSettingOf(), now: () => 0 });
+		await tick.run(); // the boot: seeds and compiles
+		await tick.run(); // the run that finds nothing to seed — seedPending clears
+		const settled = reads;
+		await tick.run();
+		await tick.run();
+		expect(reads).toBe(settled); // nothing dirty, nothing to seed — the pass never ran again
+	});
+
+	it("a clean tick with pushPending set re-pushes the current snapshot without a pass (§6.3 step 4)", async () => {
+		clearState();
+		let reads = 0;
+		let clock = 0;
+		const store = fakeStore();
+		const countingQuery = async (type) => {
+			reads += 1;
+			return store.query(type);
+		};
+		const pushed = [];
+		let failPush = true;
+		const push = async (kind, snap) => {
+			if (failPush) throw Object.assign(new Error("the server refused"), { code: "BAD_SNAPSHOT" });
+			pushed.push({ kind, snapshot: snap });
+			return { ok: true, version: snap.version };
+		};
+		const tick = createTick({ query: countingQuery, apply: store.apply, push, readSetting: readSettingOf(), now: () => clock });
+		await tick.run(); // the boot compiles; the push fails
+		expect(tick.flags().pushPending).toBe(true);
+		expect(tick.flags().dirty).toBe(false); // a push failure does not dirty the tick — only the push retries
+		expect(statusNow().lastFault?.message).toContain("the server refused"); // §9.1: a failed push is a fault
+		const current = snapshot(); // the snapshot the failed push was carrying
+		clock = 6_000; // past the 5 s backoff
+		failPush = false;
+		await tick.run(); // clean: no pass (nothing dirty), the seed settles, then the re-push
+		expect(pushed).toHaveLength(1);
+		expect(pushed[0].snapshot).toBe(current); // the CURRENT snapshot re-pushed, not a rebuild
+		expect(tick.flags().pushPending).toBe(false);
+		const settled = reads; // the seed has settled — further clean runs read nothing
+		await tick.run();
+		await tick.run();
+		expect(reads).toBe(settled);
+	});
+
+	it("single flight (probe P2): five concurrent runs make exactly one pass", async () => {
 		clearState();
 		let release;
 		const gate = new Promise((resolve) => {
 			release = resolve;
 		});
 		const store = fakeStore();
-		const slowQuery = async (type) => {
-			if (type === "view") await gate;
-			return [...(store.query ? [] : [])];
+		const p = fakePush();
+		let settingReads = 0;
+		const countingRead = async (name) => {
+			settingReads += 1; // one pass reads the two settings exactly once each (the seed reads none)
+			return readSettingOf()(name);
 		};
-		// Wrap the store's query so the first pass hangs until the test releases it.
-		const tick = createTick({ query: async (type) => { await slowQuery(type); return store.query(type); }, apply: store.apply, push: fakePush().push, readSetting: readSettingOf(), now: () => 0 });
-		const first = tick.run();
-		const second = tick.run(); // returns at once
-		expect(second).toBeInstanceOf(Promise);
+		// The first pass hangs in the query until the test releases it; every later run() must return at once.
+		const tick = createTick({
+			query: async (type) => {
+				if (type === "view") await gate;
+				return store.query(type);
+			},
+			apply: store.apply,
+			push: p.push,
+			readSetting: countingRead,
+			now: () => 0
+		});
+		const runs = [tick.run(), tick.run(), tick.run(), tick.run(), tick.run()];
 		release();
-		await first;
-		await second;
+		const outs = await Promise.all(runs);
+		// Exactly one pass ran (the reviewer's P2): the pass count is the direct probe — the fingerprint gate would
+		// absorb duplicate passes, and a duplicate that raced the seed's apply would fault into lastFault.
+		expect(tick.flags().passes).toBe(1);
+		expect(settingReads).toBe(2);
+		expect(p.pushed).toHaveLength(1);
+		expect(statusNow().lastFault).toBeNull();
+		const carried = outs.filter((out) => out && out.snapshot);
+		expect(carried).toHaveLength(1);
+	});
+
+	it("compileViews defaults its clock (the tick always passes one; a direct caller need not)", async () => {
+		clearState();
+		const store = fakeStore({
+			view: [{ id: "v1", rowVersion: 1, name: "public", order: 10, match: { sources: [], listeners: [], networks: [] }, recursion: false, internal: false, transfers: false, blocking: null, description: null }],
+			"view-default": [{ id: "d1", rowVersion: 1, key: "default", view: "public" }]
+		});
+		const out = await compileViews({ query: store.query, readSetting: readSettingOf() }); // no `now`
+		expect(out.swapped).toBe(true);
+		expect(snapshot()?.compiledAt).toBeTruthy();
 	});
 
 	it("an older sequence number never swaps: a stale pass leaves the newer snapshot in place", async () => {
@@ -166,6 +244,65 @@ describe("the run steps (§6.3)", () => {
 		const out = await pending;
 		expect(out.swapped).toBe(true);
 		expect(out.snapshot?.version).toBe(1);
+	});
+
+	it("a waiter whose want is not below the pending pass's sequence waits for a later one", async () => {
+		clearState();
+		let release;
+		const gate = new Promise((resolve) => {
+			release = resolve;
+		});
+		const store = fakeStore();
+		const tick = createTick({
+			query: async (type) => {
+				if (type === "view") await gate;
+				return store.query(type);
+			},
+			apply: store.apply,
+			push: fakePush().push,
+			readSetting: readSettingOf(),
+			now: () => 0
+		});
+		const first = tick.run(); // takes sequence 1
+		const late = tick.compile(); // want = 1 — the in-flight pass does not satisfy it
+		release();
+		await first;
+		let settled = false;
+		const probe = late.then(() => {
+			settled = true;
+		});
+		await Promise.race([probe, new Promise((resolve) => setTimeout(resolve, 20))]);
+		expect(settled).toBe(false); // not resolved by the pass that was already in flight
+		await tick.run(); // sequence 2 > want — settles it
+		await late;
+	});
+
+	it("stop() ends the tick: a gated in-flight pass neither seeds, swaps nor pushes, and a pending waiter rejects (the V4a review's must-fix 3)", async () => {
+		clearState();
+		let release;
+		const gate = new Promise((resolve) => {
+			release = resolve;
+		});
+		const store = fakeStore();
+		const p = fakePush();
+		const tick = createTick({
+			query: async (type) => {
+				if (type === "view") await gate;
+				return store.query(type);
+			},
+			apply: store.apply,
+			push: p.push,
+			readSetting: readSettingOf(),
+			now: () => 0
+		});
+		const pendingCompile = tick.compile();
+		const run = tick.run();
+		tick.stop(); // deactivate, mid-pass
+		await expect(pendingCompile).rejects.toThrow(/stopped/);
+		release();
+		await run; // the pass resolves (or faults) — nothing it does may land
+		expect(p.pushed).toHaveLength(0); // no push after stop
+		expect(store.applied).toHaveLength(0); // and no seed apply either — the pass checked stop before writing
 	});
 });
 

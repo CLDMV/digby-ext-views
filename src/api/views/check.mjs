@@ -15,7 +15,8 @@
 /**
  * @fileoverview Slothlet leaf — exposed at `ext.<app>.views.check` (CLDMV/digby#15 §8.1, §9.2): builds from the stored
  * rows without swapping, through the same steps as the pass, and answers `{ ok, warnings }`. When zones is composed
- * and its references leaf is callable, the store-reference reports join in.
+ * and its references leaf is callable, the store-reference reports join in; a DENIED references call fails the check
+ * closed (the fault propagates — a check that cannot read its references does not guess).
  */
 
 import { self } from "@cldmv/rummage/runtime";

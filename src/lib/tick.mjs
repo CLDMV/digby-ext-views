@@ -14,14 +14,17 @@
 
 /**
  * @fileoverview The compile tick (CLDMV/digby#15 §6.3): single flight, sequence numbers, the run steps (backoff →
- * seed → pass → push), the fault recording and the 5 s backoff, and the `compile` leaf's await. The tick owns the
- * run flags (`dirty`, `seedPending`, `pushPending`) and writes them into the status after every run; the pass never
- * touches them (§6.4 step 10 only swaps). Exported for the unit suite; the root leaf is the one production caller.
+ * seed → pass → push), the fault recording and the 5 s backoff, and the `compile` leaf's await. The pass runs ONLY
+ * when the tick is dirty (the V4a review's must-fix 1) — a clean tick with `pushPending` set re-pushes the current
+ * snapshot and touches nothing else. `stop()` (the review's must-fix 3) ends the tick: a run in flight neither
+ * seeds, swaps nor pushes after it, and pending `compile()` waiters reject. The tick owns the run flags (`dirty`,
+ * `seedPending`, `pushPending`) and writes them into the status after every run; the pass never touches them.
+ * Exported for the unit suite; the root leaf is the one production caller.
  */
 
 import { compileViews } from "./compile-run.mjs";
 import { seed } from "./seed.mjs";
-import { setStatus, statusNow } from "./state.mjs";
+import { setStatus, snapshot, statusNow } from "./state.mjs";
 
 /** How long a fault holds the tick off before the next run retries (§6.3 step 5, §6.5). */
 export const BACKOFF_MS = 5000;
@@ -31,7 +34,7 @@ export const BACKOFF_MS = 5000;
  *   `query` the store read (views' own partition), `apply` the record apply the seed writes through, `push` the
  *   server's `snapshot.set` (captured at activate), `readSetting` the captured settings reader (§3.3); `log` the
  *   failure line (default console.warn); `now` the clock (tests pin it)
- * @returns {{ run(): Promise, markDirty(): void, compile(): Promise<{ ok: boolean, version?: number }>, flags(): object }}
+ * @returns {{ run(): Promise, markDirty(): void, compile(): Promise<{ ok: boolean, version?: number }>, stop(): void, flags(): object }}
  *   — `run` always answers a promise (a skipped tick a resolved one)
  */
 export function createTick({ query, apply, push, readSetting, log = (message) => void (console.warn ?? console.error ?? console.log).call(console, `[digby-ext-views] ${message}`), now = () => Date.now() } = {}) {
@@ -49,6 +52,10 @@ export function createTick({ query, apply, push, readSetting, log = (message) =>
 	let inFlight = null;
 	/** The `compile` leaf's waiters: { want, resolve, reject } — resolved by the first pass that starts after their call. */
 	const waiters = [];
+	/** Set by `stop()` (deactivate): a run in flight neither seeds, swaps nor pushes past the check. */
+	let stopped = false;
+	/** How many passes have started — the single-flight probe reads it (the reviewer's P2). */
+	let passCount = 0;
 
 	const sync = () => setStatus({ ...statusNow(), dirty, seedPending, pushPending });
 
@@ -58,36 +65,45 @@ export function createTick({ query, apply, push, readSetting, log = (message) =>
 		log(`${message}: ${cause}`);
 	};
 
-	/** One pass, with its sequence number: seed → pass → push. Throws on a fault — the run's rejection handler records it. */
+	/** One pass, with its sequence number: seed → pass → push. Throws on a fault — the run's rejection handler
+	 * records it (the ONE catch of the tick, §9.3 exemption 1: the push failure rethrows into it). */
 	async function runPass() {
 		const seq = ++seqCounter;
+		passCount += 1;
 		try {
 			// Step 2 — the seed: two independent applies, each from a fresh read (§6.6). A refused or faulted apply
 			// throws out of here — seedPending stays set, under the backoff.
 			if (seedPending) {
-				const seeded = await seed({ query, apply });
+				const seeded = await seed({ query, apply, isStopped: () => stopped });
 				if (seeded.wrote === false) seedPending = false;
 			}
-			// Step 3 — the pass. A pass that faults throws; the tick re-marks dirty below.
-			dirty = false;
-			const out = await compileViews({ query, readSetting, now: () => new Date(now()), seq, staleFrom: lastSwapped });
-			if (out.swapped) {
-				lastSwapped = Math.max(lastSwapped, seq);
-				pushPending = true;
+			// Step 3 — the pass, ONLY when the tick is dirty (the V4a review's must-fix 1): a clean tick rebuilds
+			// and hashes nothing. A pass that faults throws; the tick re-marks dirty below.
+			let out;
+			if (dirty) {
+				dirty = false;
+				out = await compileViews({ query, readSetting, now: () => new Date(now()), seq, staleFrom: lastSwapped });
+				if (out.swapped && !stopped) {
+					lastSwapped = Math.max(lastSwapped, seq);
+					pushPending = true;
+				}
+			} else {
+				out = { swapped: false, snapshot: snapshot(), warnings: [] };
 			}
 			// Step 4 — the push (§6.5): only the pass that swapped sets pushPending; the push re-pushes the CURRENT
-			// snapshot, never a stale one, even when nothing is dirty.
-			if (pushPending && out.snapshot) {
+			// snapshot, never a stale one, even when nothing is dirty. The server's OWN answer version is what the
+			// status records (the V4a review's must-fix 2).
+			if (!stopped && pushPending && out.snapshot) {
+				// The push failure is not swallowed here — it rethrows into the run's rejection handler (the one
+				// catch of the tick), which records the fault and sets the backoff; pushPending stays set.
 				try {
-					await push("views", out.snapshot);
+					const answer = await push("views", out.snapshot);
 					pushPending = false;
-					setStatus({ ...statusNow(), push: { ok: true, version: out.snapshot.version, at: new Date(now()).toISOString() } });
-				// catch-exempt: the tick's push handler (§9.3, exemption 1) — a refused or faulted push is a status: pushPending stays set, the backoff holds the retry off, and the next run re-pushes.
+					setStatus({ ...statusNow(), push: { ok: true, version: answer.version, at: new Date(now()).toISOString() } });
 				} catch (err) {
-					pushPending = true;
-					backoffUntil = now() + BACKOFF_MS;
 					setStatus({ ...statusNow(), push: { ok: false, code: err?.code ?? "PUSH_FAILED", at: new Date(now()).toISOString() } });
-					log(`the push failed; it stays pending and the next tick retries it: ${err?.message ?? String(err)}`);
+					err.pushFailed = true; // the rejection handler must not re-mark dirty: the data is fine, only the push failed
+					throw err;
 				}
 			}
 			return out;
@@ -105,7 +121,7 @@ export function createTick({ query, apply, push, readSetting, log = (message) =>
 				if (err) w.reject(err);
 				else w.resolve(result);
 			} else {
-				i += 1;
+				i += 1; // a waiter whose want is not below this pass's sequence waits for a later one
 			}
 		}
 	}
@@ -114,9 +130,10 @@ export function createTick({ query, apply, push, readSetting, log = (message) =>
 		/** The tick body: single flight (a call while pending returns at once), the backoff gate, then the run. */
 		run() {
 			if (inFlight) return Promise.resolve();
+			if (stopped) return Promise.resolve();
 			if (backoffUntil && now() < backoffUntil) return Promise.resolve();
 			const seq = seqCounter + 1; // the sequence the pass about to start will take
-			// catch-exempt: the tick's rejection handler (§9.3, exemption 1) — a fault keeps the last good snapshot serving, re-marks dirty, records the fault and sets the 5 s backoff.
+			// catch-exempt: the tick's rejection handler (§9.3, exemption 1) — a fault (a rejected read, a refused seed, a failed push) keeps the last good snapshot serving, re-marks dirty, records the fault and sets the 5 s backoff.
 			inFlight = runPass().then(
 				(out) => {
 					inFlight = null;
@@ -125,7 +142,7 @@ export function createTick({ query, apply, push, readSetting, log = (message) =>
 				},
 				(err) => {
 					inFlight = null;
-					dirty = true;
+					if (!err?.pushFailed) dirty = true; // a push failure leaves the store clean — only the push retries
 					backoffUntil = now() + BACKOFF_MS;
 					recordFault("the compile pass failed; the last snapshot keeps serving and the tick retries after the backoff", err);
 					settle(seq, err, null);
@@ -147,7 +164,14 @@ export function createTick({ query, apply, push, readSetting, log = (message) =>
 				waiters.push({ want, resolve, reject });
 			});
 		},
+		/** Deactivate's stop (the V4a review's must-fix 3): no run past this seeds, swaps or pushes, and pending
+		 * `compile()` waiters reject — no run will ever fire again to settle them. */
+		stop() {
+			stopped = true;
+			for (const w of waiters.splice(0)) w.reject(new Error("views: the compile tick was stopped before the pass ran"));
+			sync();
+		},
 		/** The flags the unit suite asserts. */
-		flags: () => ({ dirty, seedPending, pushPending })
+		flags: () => ({ dirty, seedPending, pushPending, passes: passCount })
 	};
 }

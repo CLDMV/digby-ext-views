@@ -20,7 +20,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { composeTestHost } from "@cldmv/rummage/testing";
 import { UUID } from "@cldmv/rummage/uuid";
-import { storeDir, sqliteDir, serverDir, seedFixture, ANN } from "./helpers/compose.mjs";
+import { storeDir, sqliteDir, serverDir, seedFixture, ANN, ACTIONS } from "./helpers/compose.mjs";
 
 let t;
 let c;
@@ -30,7 +30,10 @@ beforeAll(async () => {
 		packages: [storeDir, sqliteDir, serverDir],
 		store: "sqlite",
 		app: "digby",
-		actions: { transactions: true, effects: true, queue: true },
+		// The journal (actions.queue) stays on for THIS suite: the refused write's revert outcome is classified and
+		// delivered to the row through it (zones' compose-actions revert test runs the same shape). §17.6's shape
+		// without the queue holds for the other suites.
+		actions: { ...ACTIONS, queue: true },
 		overrides: { "digby.views": { settings: { privateRanges: { default: await seedFixture() } } } }
 	});
 	await t.scheduler.run("digby-ext-views.compile.boot");

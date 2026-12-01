@@ -63,16 +63,19 @@ export const SEED_DEFAULT = "public";
 
 /**
  * The seed's applies (§6.6): each from a fresh read, each skipped when its condition does not hold.
- * @param {{ query(type: string): Promise<object[]>, apply(mutation: object): Promise<unknown> }} deps
+ * @param {{ query(type: string): Promise<object[]>, apply(mutation: object): Promise<unknown>, isStopped?(): boolean }} deps -
+ *   `isStopped` is the tick's stop gate (the V4a review's must-fix 3): checked before each apply, so a deactivate
+ *   mid-seed writes nothing further
  * @returns {Promise<{ wrote: boolean }>} `wrote` true when either apply had anything to write — seedPending clears
  *   only once neither has
  * @throws the first refused or faulted apply (the tick records it as a fault and keeps seedPending set)
  */
-export async function seed({ query, apply }) {
+export async function seed({ query, apply, isStopped = () => false }) {
 	let wrote = false;
 
 	// Views: no live `view` row at all.
 	const views = await query("view");
+	if (isStopped()) return { wrote };
 	if (Array.isArray(views) && views.length === 0) {
 		await apply({
 			recordType: "view",
@@ -85,6 +88,7 @@ export async function seed({ query, apply }) {
 	// The default: no live singleton AND a live view named SEED_DEFAULT. If `public` is absent, write nothing —
 	// the pass then warns NO_DEFAULT and the fallback serves.
 	const defaults = await query("view-default");
+	if (isStopped()) return { wrote };
 	if (Array.isArray(defaults) && defaults.length === 0) {
 		const fresh = await query("view");
 		if (Array.isArray(fresh) && fresh.some((row) => row?.name === SEED_DEFAULT)) {
