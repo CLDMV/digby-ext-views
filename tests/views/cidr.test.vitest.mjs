@@ -88,7 +88,8 @@ describe("parseCidr: the RFC 5952 canonical text", () => {
 	});
 
 	it("a tie compresses the first run", () => {
-		expect(parseCidr("1:0:0:1:0:0:2:3").canonical).toBe("1::1:0:0:2:3/128");
+		// Two equal-length zero runs inside 2001:db8::/32: the first is compressed (§4.1, RFC 5952).
+		expect(parseCidr("2001:db8:0:0:1:0:0:2").canonical).toBe("2001:db8::1:0:0:2/128");
 	});
 
 	it("a dotted tail on a non-mapped address outputs in hex", () => {
@@ -97,6 +98,10 @@ describe("parseCidr: the RFC 5952 canonical text", () => {
 
 	it("the longest run wins, not the first", () => {
 		expect(parseCidr("2001:db8:0:0:0:1:0:0").canonical).toBe("2001:db8::1:0:0/128");
+	});
+
+	it("nine groups are refused — a full spelling has exactly eight", () => {
+		badCidr(() => parseCidr("2001:db8:0:1:2:3:4:5:6"), null);
 	});
 });
 
@@ -161,7 +166,7 @@ describe("parseCidr: every BAD_CIDR reason, one case each", () => {
 	});
 
 	it("a dotted tail not at the end", () => {
-		badCidr(() => parseCidr("1.2.3.4::5"), null);
+		badCidr(() => parseCidr("192.0.2.5::1"), null);
 	});
 });
 
@@ -202,8 +207,18 @@ describe("parseClient", () => {
 		expect(parseClient("2001:db8:1::5")).toEqual({ family: 6, value: 0x20010db8000100000000000000000005n });
 	});
 
-	it("a %zone string is stripped", () => {
+	it("a %zone string is stripped — this test is about link-local zone ids (RFC 4007), the one place %zone appears", () => {
 		expect(parseClient("fe80::1%eth0")).toEqual({ family: 6, value: 0xfe800000000000000000000000000001n });
+	});
+
+	it("a %zone on an IPv4 string is refused — a zone id is an IPv6 concept (the r1 round's nit)", () => {
+		let err;
+		try {
+			parseClient("192.0.2.1%eth0");
+		} catch (e) {
+			err = e;
+		}
+		expect(err?.code).toBe("BAD_ADDRESS");
 	});
 
 	it("a mapped string becomes IPv4", () => {
@@ -267,8 +282,8 @@ describe("isBroad — the union of the private table (§3.5, the r1 review's sho
 	const TABLE = parsePrivateTable(["192.0.2.0/24", "2001:db8:1::/48"]).table;
 
 	it("a source shorter than the family floor, inside one entry, is not BROAD", () => {
-		const wide = parsePrivateTable(["192.0.0.0/8"]).table;
-		expect(isBroad(parseCidr("192.0.0.0/16"), wide)).toBe(false);
+		const wide = parsePrivateTable(["2001:db8::/32"]).table;
+		expect(isBroad(parseCidr("2001:db8:100::/40"), wide)).toBe(false);
 	});
 
 	it("a source shorter than the floor, outside the table, is BROAD", () => {
@@ -280,14 +295,14 @@ describe("isBroad — the union of the private table (§3.5, the r1 review's sho
 		expect(isBroad(parseCidr("2001:db8::/32"), half)).toBe(false);
 	});
 
-	it("a source that straddles the union is still BROAD — part of it lies outside", () => {
-		const halves = parsePrivateTable(["2001:db8::/33", "2001:db8:8000::/33"]).table;
-		expect(isBroad(parseCidr("2001:db8::/31"), halves)).toBe(true);
+	it("a source that straddles the union is still BROAD — the union leaves the c000–ffff quarter out", () => {
+		const holed = parsePrivateTable(["2001:db8::/33", "2001:db8:8000::/34"]).table;
+		expect(isBroad(parseCidr("2001:db8::/32"), holed)).toBe(true);
 	});
 
-	it("a source inside a hole in the union is BROAD even though a sibling entry is covered", () => {
-		const holed = parsePrivateTable(["2001:db8::/33", "2001:db8:8000::/34"]).table;
-		expect(isBroad(parseCidr("2001:db8:c000::/34"), holed)).toBe(true);
+	it("a /23 over hole and straddle entries is BROAD — the gap branch fires (the r2 review's should-fix 1)", () => {
+		const parts = parsePrivateTable(["192.0.2.0/25", "192.0.2.128/26"]).table;
+		expect(isBroad(parseCidr("192.0.2.0/23"), parts)).toBe(true);
 	});
 
 	it("a source covered by two /25s inside it is not BROAD — partial overlaps count", () => {
@@ -312,7 +327,7 @@ describe("contains — the masked-key containment the BROAD test uses", () => {
 
 	it("a /24 does not contain a sibling /24 or an address outside it", () => {
 		expect(contains(parseCidr("192.0.2.0/24"), parseCidr("198.51.100.0/24"))).toBe(false);
-		expect(contains(parseCidr("192.0.2.0/24"), parseCidr("192.0.3.0/24"))).toBe(false);
+		expect(contains(parseCidr("192.0.2.0/24"), parseCidr("203.0.113.0/24"))).toBe(false);
 	});
 
 	it("a shorter CIDR never contains a longer one of another family", () => {
@@ -345,6 +360,18 @@ describe("parsePrivateTable (§4.5)", () => {
 		const { table, warnings } = parsePrivateTable(entries);
 		expect(table).toHaveLength(PRIVATE_TABLE_LIMIT);
 		expect(warnings.map((w) => `${w.code} ${w.reason}`)).toEqual(["BAD_PRIVATE_RANGE LIMIT"]);
+	});
+
+	it("LIMIT names the RAW index where the budget ran out, not the distinct count (the r2 review's should-fix 2)", () => {
+		const entries = Array.from({ length: 255 }, (_, i) => `203.0.113.${i}/32`);
+		entries.push("not-an-address"); // PARSE at raw index 255
+		entries.push("198.51.100.0/32"); // the 256th distinct entry
+		entries.push("198.51.100.1/32"); // over the budget at raw index 257
+		const { table, warnings } = parsePrivateTable(entries);
+		expect(table).toHaveLength(256);
+		const limit = warnings.find((w) => w.reason === "LIMIT");
+		expect(limit?.index).toBe(257);
+		expect(warnings.find((w) => w.reason === "PARSE")?.index).toBe(255);
 	});
 
 	it("duplicates collapse — a 257th entry that duplicates an earlier one is not a LIMIT", () => {

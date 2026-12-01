@@ -31,7 +31,10 @@ function parse4(text) {
 	return value;
 }
 
-/** Parse the IPv6 forms the generator emits: 8 full hex groups, `::` alone, or `::ffff:<dotted>`. */
+/** Parse the IPv6 forms the generator and the fixture emit: full 8-group text, `::`-compressed text (at most one
+ * `::`, standing for at least one zero group), the mapped `::ffff:` forms, and `::` alone. The compression handling
+ * is written here from the RFC — the reference shares no code with `src/`, and a compressed source it cannot parse
+ * makes LAN-by-address disagree with a correct classifier (the r2 review's N3). */
 function parse6(text) {
 	if (text === "::") return 0n;
 	const mapped = text.match(/^::ffff:(.+)$/);
@@ -49,13 +52,22 @@ function parse6(text) {
 		}
 		return (0xffffn << 32n) | tail;
 	}
-	const groups = text.split(":");
-	if (groups.length !== 8) return null;
-	let value = 0n;
+	if (text.includes(":::")) return null;
+	const halves = text.split("::");
+	if (halves.length > 2) return null;
+	const groupsOf = (side) => (side === undefined || side.length === 0 ? [] : side.split(":"));
+	const left = groupsOf(halves[0]);
+	const right = groupsOf(halves[1]);
+	const groups = [...left, ...right];
 	for (const group of groups) {
 		if (!/^[0-9a-fA-F]{1,4}$/.test(group)) return null;
-		value = (value << 16n) | BigInt(parseInt(group, 16));
 	}
+	const missing = 8 - groups.length;
+	if (halves.length === 2 ? missing < 1 : missing !== 0) return null;
+	let value = 0n;
+	for (const group of left) value = (value << 16n) | BigInt(parseInt(group, 16));
+	value <<= BigInt(missing * 16);
+	for (const group of right) value = (value << 16n) | BigInt(parseInt(group, 16));
 	return value;
 }
 

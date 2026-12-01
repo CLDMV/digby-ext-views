@@ -23,17 +23,16 @@
 import { answer } from "@cldmv/rummage/answer";
 import { ViewError } from "./errors.mjs";
 import { isBroad, parseCidr, parsePrivateTable } from "./cidr.mjs";
-import { FALLBACK_VIEW_NAME, isViewName, RESERVED_VIEW_NAME } from "./names.mjs";
-import { effectiveRecursionOf, ENTRY_LIMIT, isAnySources, isPublicRecursive, isZeroPair, LISTENER_LIMIT, ORDER_MAX, SOURCE_LIMIT, VIEW_LIMIT } from "./limits.mjs";
+import { isViewName, RESERVED_VIEW_NAME } from "./names.mjs";
+import { CONTROL_CHARS, effectiveRecursionOf, ENTRY_LIMIT, isAnySources, isPublicRecursive, isZeroPair, LISTENER_LIMIT, normalizeStored, ORDER_MAX, SOURCE_LIMIT, VIEW_LIMIT } from "./limits.mjs";
 import { entryCount } from "./classifier.mjs";
 
-export { effectiveRecursionOf, isPublicRecursive };
+// normalizeStored is the stored-row shape check the pass and check share (§6.4 step 3, §9.2): it lives in the
+// host-free limits.mjs (with the predicates), and this re-export keeps the one import path the V4 files cite.
+export { effectiveRecursionOf, isPublicRecursive, normalizeStored };
 
 /** The shape fields a write may carry; everything else is dropped (§2.4). */
 const SHAPE_FIELDS = ["name", "order", "match", "recursion", "internal", "transfers", "blocking", "description"];
-
-/** Every control character except tab (the r1 review's M3): U+0000–U+0008, U+000A–U+001F, U+007F–U+009F. */
-const CONTROL_CHARS = /[\u0000-\u0008\u000a-\u001f\u007f-\u009f]/;
 
 /** The default answer field per code, when the ViewError carries none of its own (§15.1). */
 const FIELD = {
@@ -352,74 +351,6 @@ export function validateDefaultWrite(mutation, current, by, deps) {
 	return { key: "default", view };
 }
 
-/**
- * Normalize one stored row with the shape rules VR-2..VR-18 — no cross-row rules (§6.4 step 3). The caller skips a
- * failing row with a `BAD_STORED_VIEW` warning `{ id, rule }`; only a write outside validate can store one.
- * @param {object} row
- * @returns {object} the normalized row
- * @throws {ViewError} the first shape rule the row breaks (with the code the warning names)
- */
-export function normalizeStored(row) {
-	if (!row || typeof row !== "object" || !isViewName(row.name)) {
-		throw new ViewError("BAD_NAME", `a stored view's name is a name per the grammar — got ${JSON.stringify(row?.name)}`, { field: "name" });
-	}
-	if (row.name === RESERVED_VIEW_NAME) {
-		throw new ViewError("RESERVED_NAME", `"all" is reserved — it is zones' all-variants key`, { field: "name" });
-	}
-	if (row.order !== undefined && (typeof row.order !== "number" || !Number.isInteger(row.order) || row.order < 0 || row.order > ORDER_MAX)) {
-		throw new ViewError("BAD_ORDER", `order is an integer 0..${ORDER_MAX}, got ${JSON.stringify(row.order)}`, { field: "order" });
-	}
-	const match = row.match ?? {};
-	if (match === null || typeof match !== "object" || Array.isArray(match)) {
-		throw new ViewError("BAD_VIEW", "match is a plain object with sources, listeners and networks", { field: "match" });
-	}
-	for (const key of ["sources", "listeners", "networks"]) {
-		if (!Array.isArray(match[key])) {
-			throw new ViewError("BAD_VIEW", `match.${key} is an array`, { field: "match" });
-		}
-	}
-	if (match.networks.length > 0) {
-		throw new ViewError("NETWORKS_NOT_YET", "match.networks is slice 4 — it must be empty for now", { field: "match" });
-	}
-	let sources = isAnySources(match.sources) ? ["*"] : match.sources.map((source) => (source === "*" ? "*" : parseCidr(source).canonical));
-	if (!isAnySources(sources) && isZeroPair(sources)) sources = ["*"]; // the stored /0 pair is the token, like the write path
-	if (sources.includes("*") && sources.length > 1) {
-		throw new ViewError("BAD_SOURCES", `"*" is the only source when present`, { field: "match" });
-	}
-	const seen = new Set();
-	for (const source of sources) {
-		if (seen.has(source)) throw new ViewError("DUPLICATE_SOURCE", `${source} appears twice in one view`, { field: "match" });
-		seen.add(source);
-	}
-	for (const listener of match.listeners) {
-		if (!isViewName(listener)) throw new ViewError("BAD_LISTENER", `a listener is a name per the view-name grammar — got ${JSON.stringify(listener)}`, { field: "match" });
-	}
-	if (new Set(match.listeners).size !== match.listeners.length) {
-		throw new ViewError("BAD_LISTENER", "a listener appears twice in one view", { field: "match" });
-	}
-	if (typeof row.recursion !== "boolean") throw new ViewError("BAD_RECURSION", `recursion is a boolean, got ${JSON.stringify(row.recursion)}`, { field: "recursion" });
-	if (typeof row.internal !== "boolean") throw new ViewError("BAD_INTERNAL", `internal is a boolean, got ${JSON.stringify(row.internal)}`, { field: "internal" });
-	if (row.transfers !== undefined && row.transfers !== false) throw new ViewError("TRANSFERS_NOT_YET", "transfers is slice 1 — it must be false for now", { field: "transfers" });
-	if (row.blocking !== undefined && row.blocking !== null) throw new ViewError("BLOCKING_NOT_YET", "blocking is slice 1 — it must be null for now", { field: "blocking" });
-	if (row.description !== undefined && row.description !== null) {
-		if (typeof row.description !== "string" || row.description.length > 500 || CONTROL_CHARS.test(row.description)) {
-			throw new ViewError("BAD_DESCRIPTION", "description is null, or at most 500 characters with no control character other than tab", { field: "description" });
-		}
-	}
-	if (sources.length > SOURCE_LIMIT || match.listeners.length > LISTENER_LIMIT) {
-		throw new ViewError("TOO_MANY", `at most ${SOURCE_LIMIT} sources and ${LISTENER_LIMIT} listeners per view`, { field: "match" });
-	}
-	return {
-		...row,
-		name: row.name,
-		order: (row.order ?? 0) === 0 ? 0 : row.order ?? 0, // -0 is stored as 0
-		match: { sources, listeners: [...match.listeners], networks: [] },
-		recursion: row.recursion,
-		internal: row.internal,
-		transfers: row.transfers ?? false,
-		blocking: row.blocking ?? null,
-		description: row.description ?? null
-	};
-}
+
 
 

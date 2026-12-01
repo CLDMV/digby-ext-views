@@ -64,6 +64,19 @@ export const ViewErrorCode = Object.freeze({
 });
 
 /**
+ * Throw a {@link ViewError}. A small helper so the refusal paths stay one line (§15.3 names `refuse` beside the
+ * class; the libraries are loaded natively too, where a dangling named import is a SyntaxError, not an undefined
+ * binding — the r2 review's N1).
+ * @param {string} code
+ * @param {string} message
+ * @param {{ field?: string, view?: string, cause?: unknown }} [context]
+ * @returns {never}
+ */
+export function refuse(code, message, context) {
+	throw new ViewError(code, message, context);
+}
+
+/**
  * An error raised by the views package (the rules, the CIDR parser, the classifier).
  *
  * @example

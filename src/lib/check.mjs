@@ -22,9 +22,8 @@
  */
 
 import { isBroad, parseCidr, parsePrivateTable } from "./cidr.mjs";
-import { effectiveRecursionOf, ENTRY_LIMIT, VIEW_LIMIT } from "./limits.mjs";
+import { effectiveRecursionOf, normalizeStored, ENTRY_LIMIT, VIEW_LIMIT } from "./limits.mjs";
 import { buildClassifier, entryCount } from "./classifier.mjs";
-import { normalizeStored } from "./rules.mjs";
 
 /**
  * Run the check over injected inputs.
@@ -46,7 +45,7 @@ export function checkViews({ rows, defaultRow, publicRecursion, privateRanges, r
 		} catch (err) {
 			// catch-exempt: the stored-row skip (§9.3, exemption 3) — one stored row that fails its shape rules is
 			// skipped with a BAD_STORED_VIEW warning carrying the rule's code; only a write outside validate can
-			// store one, and the rest of the zone still compiles.
+			// store one, and the rest of the views still compile.
 			warnings.push({ code: "BAD_STORED_VIEW", id: row?.id, rule: err?.code ?? "BAD_VIEW", message: `the stored view fails rule ${err?.code ?? "BAD_VIEW"} and is skipped` });
 		}
 	}
@@ -113,7 +112,9 @@ export function checkViews({ rows, defaultRow, publicRecursion, privateRanges, r
 	}
 
 	// The zones-reference reports (§9.2): zones must be composed and its references leaf callable for these to
-	// appear; the validate leaf's shape is an entry per view with its zones and forward zones.
+	// appear; the validate leaf's shape is an entry per view with its zones and forward zones. A view dropped by
+	// the limits above counts as missing here — a DANGLING_ZONE_VIEW names it, and the drop's TOO_MANY names the
+	// row, so both sides of the store state are visible.
 	for (const entry of Array.isArray(references) ? references : []) {
 		if (!entry || typeof entry.view !== "string") continue;
 		const live = kept.some((row) => row.name === entry.view);

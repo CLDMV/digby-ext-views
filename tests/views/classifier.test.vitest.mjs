@@ -298,6 +298,12 @@ describe("freezing and identity", () => {
 		expect(Object.isFrozen(out.warnings)).toBe(true);
 	});
 
+	it("a duplicated hand-built private-table entry builds — the seal's onShadowed is a no-op (r2 should-fix 2)", () => {
+		const entry = { family: 4, value: 0xc0000200, length: 24, canonical: "192.0.2.0/24" };
+		const out = buildClassifier({ views: FIXTURE_VIEWS, defaultName: "public", privateTable: [entry, entry] });
+		expect(out.classify("192.0.2.7", null).isLan).toBe(true);
+	});
+
 	it("two * views tying emit ONE SHADOWED_SOURCE, not one per family cell (r1 nit)", () => {
 		const views = [view("any", 10, ["*"]), view("any-old", 20, ["*"])];
 		const out = buildClassifier({ views, defaultName: null, privateTable: [] });

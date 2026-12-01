@@ -26,7 +26,7 @@
 import { describe, expect, it } from "vitest";
 import { buildClassifier } from "../../src/lib/classifier.mjs";
 import { parsePrivateTable } from "../../src/lib/cidr.mjs";
-import { parseSourceReference, referenceClassify } from "../helpers/reference.mjs";
+import { parseClientReference, parseSourceReference, referenceClassify } from "../helpers/reference.mjs";
 
 /** An address INSIDE the CIDR, as a client the classifier accepts — dotted or mapped for IPv4, a full-form string
  * or a 16-byte Uint8Array for IPv6 — so the /48–/128 walk and isLan-by-address are really exercised
@@ -105,11 +105,11 @@ function v6Source(g) {
 }
 
 /** A random mapped source with CLEAN host bits (a mapped CIDR with bits set below its prefix is refused): the
- * /96 is the whole mapped space, /112 and /120 sit on the 192.0.2.0 network, /128 carries a full address. */
+ * /96 is the whole mapped space, /120 sits on the 192.0.2.0 network, /128 carries a full address — the /112 form
+ * is dropped (the r2 review's fixture note: it is not a documentation-range form). */
 function mappedSource(g) {
-	const length = g.pick([96, 112, 120, 128]);
+	const length = g.pick([96, 120, 128]);
 	if (length === 96) return "::ffff:0:0/96";
-	if (length === 112) return "::ffff:198.51.0.0/112";
 	if (length === 120) return "::ffff:192.0.2.0/120";
 	return `::ffff:192.0.2.${g.int(0, 255)}/128`;
 }
@@ -187,6 +187,15 @@ describe("the classifier property (§17.5)", () => {
 		const seed = seedFromEnv();
 		const g = prng(seed);
 		let checked = 0;
+		let v6LanByAddress = 0; // an IPv6 client that is LAN because it sits in a private range
+		let v6DeepHits = 0; // an IPv6 client matching an IPv6 source at /48 or longer
+		const inside = (source, theClient) => {
+			const a = parseClientReference(theClient);
+			if (a === null || a.family !== source.family) return false;
+			const bits = a.family === 4 ? 32n : 128n;
+			const shift = bits - BigInt(source.length);
+			return shift <= 0n ? BigInt(a.value) === BigInt(source.value) : (BigInt(a.value) >> shift) === (BigInt(source.value) >> shift);
+		};
 		for (let c = 0; c < 300; c++) {
 			const one = config(g);
 			const { table } = parsePrivateTable(one.privateRanges);
@@ -207,6 +216,19 @@ describe("the classifier property (§17.5)", () => {
 				const got = builtClassifier.classify(theClient, theListener);
 				const want = referenceClassify(one, theClient, theListener);
 				checked += 1;
+				// The hit counts (the r2 review's N3): IPv6 LAN-by-address and the deep /48+ walk must actually fire,
+				// or the agreement proves nothing about them.
+				const clientIsV6 = theClient instanceof Uint8Array ? theClient.length === 16 : typeof theClient === "string" && theClient.includes(":") && !theClient.startsWith("::ffff:");
+				if (clientIsV6) {
+					if (want.isLan === true && one.privateRanges.some((text) => {
+						const range = parseSourceReference(text);
+						return range !== null && range.family === 6 && inside(range, theClient);
+					})) v6LanByAddress += 1;
+					if (one.views.some((v) => (v.match?.sources ?? []).some((text) => {
+						const source = parseSourceReference(text);
+						return source !== null && source.family === 6 && source.length >= 48 && inside(source, theClient);
+					}))) v6DeepHits += 1;
+				}
 				if (got.view !== want.view || got.isLan !== want.isLan) {
 					const minimal = {
 						seed,
@@ -220,5 +242,7 @@ describe("the classifier property (§17.5)", () => {
 			}
 		}
 		expect(checked).toBe(90_000);
+		expect(v6LanByAddress, "IPv6 LAN-by-address never fired — the deep private walk is unexercised").toBeGreaterThan(0);
+		expect(v6DeepHits, "no IPv6 query matched an IPv6 source at /48 or longer").toBeGreaterThan(0);
 	});
 });

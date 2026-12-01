@@ -22,7 +22,7 @@
  */
 
 import { describe, expect, it } from "vitest";
-import { toAnswer, validateDefaultWrite, validateViewWrite } from "../../src/lib/rules.mjs";
+import { normalizeStored, toAnswer, validateDefaultWrite, validateViewWrite } from "../../src/lib/rules.mjs";
 
 /** A stored `view` row, normalized shape. */
 const row = (over = {}) => ({
@@ -121,6 +121,15 @@ describe("VR-6: order is an integer 0..1_000_000", () => {
 	it("0 and 1_000_000 are accepted", () => {
 		expect(validateViewWrite({ op: "create", fields: { name: "lan", order: 0 } }, null, null, deps()).order).toBe(0);
 		expect(validateViewWrite({ op: "create", fields: { name: "lan", order: 1_000_000 } }, null, null, deps()).order).toBe(1_000_000);
+	});
+
+	it("order -0 is stored as 0 on the write path and in normalizeStored (r2 should-fix 2)", () => {
+		const written = validateViewWrite({ op: "create", fields: { name: "lan", order: -0 } }, null, null, deps());
+		expect(Object.is(written.order, -0)).toBe(false);
+		expect(written.order).toBe(0);
+		const stored = normalizeStored({ id: "v1", name: "lan", order: -0, match: { sources: [], listeners: [], networks: [] }, recursion: false, internal: false });
+		expect(Object.is(stored.order, -0)).toBe(false);
+		expect(stored.order).toBe(0);
 	});
 });
 
@@ -393,6 +402,13 @@ describe("VR-23: a referenced view cannot be deleted by a plain delete", () => {
 	it("an unreferenced non-default view is accepted", () => {
 		const current = row({ name: "web" });
 		expect(validateViewWrite({ op: "delete", id: current.id }, current, null, deps({ rows: [current], references: new Set() }))).toBeNull();
+	});
+});
+
+describe("normalizeStored's source canonicalization", () => {
+	it("a stored /0 pair collapses to * like the write path (r2 should-fix 2)", () => {
+		const stored = normalizeStored({ id: "v1", name: "lan", order: 10, match: { sources: ["0.0.0.0/0", "::/0"], listeners: [], networks: [] }, recursion: false, internal: false });
+		expect(stored.match.sources).toEqual(["*"]);
 	});
 });
 
