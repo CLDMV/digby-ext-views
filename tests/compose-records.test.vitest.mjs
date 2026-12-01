@@ -87,7 +87,7 @@ describe("the boot job seeds, compiles and pushes (§6.6)", () => {
 	});
 
 	it("firing the boot job again after editing public's description and deleting lan writes nothing", async () => {
-		const { views: rows, defaultRow } = await t.api.views.list();
+		const { views: rows } = await t.api.views.list();
 		const lan = rows.find((row) => row.name === "lan");
 		const publicRow = rows.find((row) => row.name === "public");
 		const before = (await t.api.views.list()).views.length;
@@ -102,7 +102,8 @@ describe("the boot job seeds, compiles and pushes (§6.6)", () => {
 		expect(views).toHaveLength(before - 1);
 		expect(views.some((row) => row.name === "lan")).toBe(false);
 		expect(views.find((row) => row.name === "public").description).toBe("operator edited");
-		expect(defaultRow.view).toBe("public");
+		// The singleton read AFTER the run: it still names the live public (the seed wrote nothing).
+		expect((await t.api.views.list()).defaultRow.view).toBe("public");
 	});
 });
 
@@ -262,8 +263,9 @@ describe("an activate over only bad rows (§17.6)", () => {
 		const id = UUID.TB().toString();
 		await t2.as(ANN).invoke("records.apply", { recordType: "view", op: "create", id, fields: VIEW_FIELDS("broken", 600) });
 		storeRow(t2, id, { ...VIEW_FIELDS("broken", 600), match: { sources: "192.0.2.0/24", listeners: [], networks: [] } });
-		// The boot once-job's name is consumed per process (the first host ran it) — the changed job's first run is
-		// this host's boot pass: the state was cleared at activate, so it seeds, compiles and pushes from scratch.
+		// DEVIATION from §17.6's "after the boot job": the boot once-job's name is consumed per process (the first
+		// host ran it), so the compile leaf drives this host's first pass — the state was cleared at activate, so it
+		// seeds, compiles and pushes from scratch, exactly what the boot job would have done.
 		await compilePass(t2);
 		const status = await t2.api.views.status();
 		expect(status.warnings.some((warning) => warning.code === "NO_VIEWS")).toBe(true);
