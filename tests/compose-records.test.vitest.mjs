@@ -48,17 +48,20 @@ function storeRow(harness, id, fields) {
 }
 
 /** Run ONE compile pass through the compile leaf, deterministically: a raw store write bypasses the record bus, so
- * no mark can be raced safely against the every-job — `compile()` marks dirty and awaits its own pass. A transient
- * action restart faults the pass and backs the tick off for 5 s; move the harness clock past it and retry. */
+ * no mark can be raced safely against the every-job — `compile()` marks dirty and awaits its own pass. Only the
+ * transient action restart (the pass's read saw data change before its first write) is retried, with the clock
+ * moved past the 5 s backoff the fault set; anything else propagates with what was caught. */
 async function compilePass(harness) {
 	for (let attempt = 0; attempt < 4; attempt++) {
 		try {
 			return await harness.api.views.compile(); // { ok, version }
-		} catch {
-			vi.setSystemTime(Date.now() + 6_000); // past the 5 s backoff the fault set
+		} catch (err) {
+			const transient = typeof err?.message === "string" && /changed before its first write/.test(err.message);
+			if (!transient) throw err;
+			vi.setSystemTime(Date.now() + 6_000);
 		}
 	}
-	throw new Error("the compile pass kept faulting");
+	throw new Error("the compile pass kept restart-faulting");
 }
 
 const VIEW_FIELDS = (name, order, sources = []) => ({ name, order, match: { sources, listeners: [], networks: [] }, recursion: false, internal: false, transfers: false, blocking: null, description: null });
@@ -198,8 +201,8 @@ describe("the stored-data cases, written outside validate (§17.6)", () => {
 
 	it("every row bad gives NO_VIEWS", async () => {
 		const { views: rows } = await t.api.views.list();
-		// Corrupt every row raw — a raw write bypasses the record bus, so the mark comes from the settings
-		// subscription AFTER the last corruption, with no every-job race in between.
+		// Corrupt every row raw — a raw write bypasses the record bus, so the pass is driven through the compile
+		// leaf (compilePass) AFTER the last corruption, with no every-job race in between.
 		for (const row of rows) storeRow(t, row.id, { ...VIEW_FIELDS("Bad Name", row.order ?? 10) });
 		await compilePass(t); // after the last corruption: run the pass through the compile leaf
 		const status = await t.api.views.status();

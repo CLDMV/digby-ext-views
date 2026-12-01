@@ -51,14 +51,17 @@ function freezeSnapshot(built, meta) {
  * The compile pass (§6.4): read → private table → normalize → default → limits → effective recursion → build →
  * fingerprint → swap. No refusals — stored-data problems are warnings; a rejected read or a `buildClassifier` throw
  * is a fault (it propagates, and the tick records it).
- * @param {{ query(type: string): Promise<object[]>, readSetting(name: string): Promise<unknown>, now?(): Date, seq?: number, staleFrom?: number }} deps
+ * @param {{ query(type: string): Promise<object[]>, readSetting(name: string): Promise<unknown>, now?(): Date, seq?: number, staleFrom?: number, isStopped?: () => boolean }} deps
  *   `query` the store read (views' own partition), `readSetting` the captured settings reader (§3.3), `now` the clock;
  *   `seq`/`staleFrom` the tick's sequence gate (§6.3) — a pass whose `seq` is lower than `staleFrom` never swaps and
- *   never pushes, because a newer pass already swapped a snapshot carrying the same or newer data
+ *   never pushes, because a newer pass already swapped a snapshot carrying the same or newer data; `isStopped` is
+ *   the tick's stop gate (§6.1) — checked immediately before the swap, so a pass still in flight after deactivate
+ *   writes nothing into the state (after a re-activate it would land in the NEW activation's state and suppress its
+ *   first push)
  * @returns {Promise<{ swapped: boolean, snapshot: object|null, warnings: object[] }>} `swapped` true when this pass
  *   put a new snapshot in place (the tick then pushes it); `warnings` every pass warning including the build's
  */
-export async function compileViews({ query, readSetting, now = () => new Date(), seq, staleFrom }) {
+export async function compileViews({ query, readSetting, now = () => new Date(), seq, staleFrom, isStopped }) {
 	// Step 1 — the reads, outside any swallow: a rejected read is a fault.
 	const [rows, defaultRows, ranges, publicRecursionRaw] = await Promise.all([query("view"), query("view-default"), readSetting("privateRanges"), readSetting("publicRecursion")]);
 	const [def = null] = Array.isArray(defaultRows) ? defaultRows : [];
@@ -97,10 +100,10 @@ export async function compileViews({ query, readSetting, now = () => new Date(),
 	const kept = ordered.slice(0, VIEW_LIMIT);
 	for (const dropped of ordered.slice(VIEW_LIMIT)) warnings.push({ code: "TOO_MANY", id: dropped.id, message: "the row is outside the 64-view budget and is skipped" });
 	let total = kept.reduce((sum, row) => sum + entryCount(row), 0);
-	// The entry-budget drop is defensive: unreachable from stored data, because normalizeStored caps each row at
-	// SOURCE_LIMIT (1024) sources and the 64-view budget caps the rows, and 64 × 1024 is exactly ENTRY_LIMIT — no
-	// row set that passes the stored shape can exceed the entry total.
-	/* v8 ignore next 5 */
+	// The entry-budget drop is reachable from stored data: entryCount is sources × max(1, listeners), and
+	// normalizeStored caps sources (1024) and listeners (32) separately — one stored row can hold 32,768 entries,
+	// so three such rows (98,304) exceed ENTRY_LIMIT. Data written outside validate is exactly what the pass
+	// handles; the drop starts from the end and never takes the default.
 	while (total > ENTRY_LIMIT && kept.length > 1) {
 		const dropped = kept.pop(); // never the default: it sorts first
 		total -= entryCount(dropped);
@@ -139,6 +142,10 @@ export async function compileViews({ query, readSetting, now = () => new Date(),
 	if (seq !== undefined && staleFrom !== undefined && seq < staleFrom) {
 		return { swapped: false, snapshot: previous, warnings };
 	}
+
+	// The stop gate, immediately before the swap (§6.1): a pass still in flight after deactivate swaps nothing —
+	// its build is already obsolete, and after a re-activate it would write into the NEW activation's state.
+	if (isStopped?.()) return { swapped: false, snapshot: previous, warnings };
 
 	// Step 10 — swap: version + 1, the frozen snapshot in place, the status updated. pushPending is the tick's
 	// local (§6.3); the tick writes it into the status after the run.

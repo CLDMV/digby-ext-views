@@ -208,6 +208,25 @@ describe("the run steps (§6.3)", () => {
 		expect(carried).toHaveLength(1);
 	});
 
+	it("the entry budget is reachable from stored data: three 1,024×32 rows give one TOO_MANY and the default is never dropped (the r2 review's must-fix 1)", async () => {
+		clearState();
+		// entryCount is sources × max(1, listeners) and normalizeStored caps the two SEPARATELY: one stored row can
+		// hold 1,024 × 32 = 32,768 entries, so three such rows (98,304) exceed ENTRY_LIMIT (65,536).
+		const sources = Array.from({ length: 1024 }, (_, i) => `2001:db8:${(i + 1).toString(16)}::/128`);
+		const listeners = Array.from({ length: 32 }, (_, i) => `listener${i}`);
+		const row = (name, order) => ({ id: name, rowVersion: 1, name, order, match: { sources: [...sources], listeners: [...listeners], networks: [] }, recursion: false, internal: false, transfers: false, blocking: null, description: null });
+		const store = fakeStore({
+			view: [row("alpha", 10), row("bravo", 20), row("charlie", 30)],
+			"view-default": [{ id: "d1", rowVersion: 1, key: "default", view: "alpha" }]
+		});
+		const out = await compileViews({ query: store.query, readSetting: readSettingOf(), now: () => new Date(0) });
+		const budget = out.warnings.filter((warning) => warning.code === "TOO_MANY" && warning.message.includes("65,536"));
+		expect(budget).toHaveLength(1); // the drop stops as soon as the total is back inside the budget
+		expect(budget[0].id).toBe("charlie"); // the drop starts from the end and never takes the default
+		expect(Object.keys(snapshot().views)).toEqual(["alpha", "bravo"]); // the default kept first, the order kept
+		expect(snapshot().default).toBe("alpha");
+	});
+
 	it("compileViews defaults its clock (the tick always passes one; a direct caller need not)", async () => {
 		clearState();
 		const store = fakeStore({
@@ -303,6 +322,72 @@ describe("the run steps (§6.3)", () => {
 		await run; // the pass resolves (or faults) — nothing it does may land
 		expect(p.pushed).toHaveLength(0); // no push after stop
 		expect(store.applied).toHaveLength(0); // and no seed apply either — the pass checked stop before writing
+		expect(snapshot()).toBeNull(); // and no swap: the pass checked stop immediately before setSnapshot
+	});
+
+	it("a pass still in flight at stop writes nothing into a NEW activation's state (the r2 review's must-fix 2)", async () => {
+		clearState();
+		let release;
+		const gate = new Promise((resolve) => {
+			release = resolve;
+		});
+		const store = fakeStore();
+		const oldPush = fakePush();
+		const tick1 = createTick({
+			query: async (type) => {
+				if (type === "view") await gate;
+				return store.query(type);
+			},
+			apply: store.apply,
+			push: oldPush.push,
+			readSetting: readSettingOf(),
+			now: () => 0
+		});
+		const run = tick1.run(); // the pass hangs at the seed's first read
+		tick1.stop();
+		clearState(); // what re-activate does: the shared state is cleared for the new activation
+		const newPush = fakePush();
+		const tick2 = createTick({ query: store.query, apply: store.apply, push: newPush.push, readSetting: readSettingOf(), now: () => 0 });
+		release();
+		await run; // the old pass finishes — its swap, flags and push belong to no activation
+		expect(snapshot()).toBeNull(); // the old pass's swap never landed in the new state
+		await tick2.run(); // the new tick's first pass: seeds, compiles and pushes
+		expect(snapshot()).not.toBeNull();
+		expect(newPush.pushed).toHaveLength(1); // the new activation pushes even over unchanged data
+		expect(oldPush.pushed).toHaveLength(0);
+	});
+
+	it("compile() on a stopped tick rejects at once instead of hanging (the r2 review's should-fix)", async () => {
+		clearState();
+		const { tick } = seededTick();
+		await tick.run();
+		tick.stop();
+		await expect(tick.compile()).rejects.toThrow(/stopped/);
+	});
+
+	it("a push rejecting with a frozen Error, a string or null keeps dirty false and records the real cause (the r2 review's should-fix)", async () => {
+		for (const [name, thrown] of [
+			["a frozen Error", Object.freeze(new Error("the server refused"))],
+			["a string", "the server refused"],
+			["null", null]
+		]) {
+			clearState();
+			let clock = 0;
+			const store = fakeStore();
+			const tick = createTick({
+				query: store.query,
+				apply: store.apply,
+				push: async () => {
+					throw thrown;
+				},
+				readSetting: readSettingOf(),
+				now: () => clock
+			});
+			await tick.run(); // the boot compiles; the push fails
+			expect(tick.flags().dirty, name).toBe(false); // the wrapper, never a mutation of the rejection
+			expect(statusNow().lastFault?.message, name).toContain(name === "null" ? "null" : "the server refused");
+			expect(statusNow().lastFault?.message, name).not.toContain("Cannot"); // no TypeError from mutating the rejection
+		}
 	});
 });
 

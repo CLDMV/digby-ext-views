@@ -91,6 +91,7 @@ export async function seed({ query, apply, isStopped = () => false }) {
 	if (isStopped()) return { wrote };
 	if (Array.isArray(defaults) && defaults.length === 0) {
 		const fresh = await query("view");
+		if (isStopped()) return { wrote }; // the last read before the apply is gated too (the r2 review's should-fix)
 		if (Array.isArray(fresh) && fresh.some((row) => row?.name === SEED_DEFAULT)) {
 			await apply({ recordType: "view-default", op: "create", id: UUID.TB().toString(), fields: { key: "default", view: SEED_DEFAULT } });
 			wrote = true;

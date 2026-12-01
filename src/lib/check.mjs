@@ -66,9 +66,9 @@ export function checkViews({ rows, defaultRow, publicRecursion, privateRanges, r
 	const kept = ordered.slice(0, VIEW_LIMIT);
 	for (const dropped of ordered.slice(VIEW_LIMIT)) warnings.push({ code: "TOO_MANY", id: dropped.id, message: "the row is outside the 64-view budget and is skipped" });
 	let total = kept.reduce((sum, row) => sum + entryCount(row), 0);
-	// The entry-budget drop is defensive: unreachable from stored data, because normalizeStored caps each row at
-	// SOURCE_LIMIT (1024) sources and the 64-view budget caps the rows, and 64 × 1024 is exactly ENTRY_LIMIT.
-	/* v8 ignore next 5 */
+	// The entry-budget drop is reachable from stored data: entryCount is sources × max(1, listeners), and
+	// normalizeStored caps sources (1024) and listeners (32) separately — one stored row can hold 32,768 entries,
+	// so three such rows (98,304) exceed ENTRY_LIMIT. The drop starts from the end and never takes the default.
 	while (total > ENTRY_LIMIT && kept.length > 1) {
 		const dropped = kept.pop(); // never the default: it sorts first
 		total -= entryCount(dropped);

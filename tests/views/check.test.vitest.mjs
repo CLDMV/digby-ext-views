@@ -43,7 +43,21 @@ const input = (over = {}) => ({
 
 const codes = (out) => out.warnings.map((w) => w.code);
 
-describe("the stored-data and build warnings", () => {
+	it("the entry budget is reachable from stored data: three 1,024×32 rows give one entry-budget TOO_MANY and the default survives (the r2 review's must-fix 1)", () => {
+		// entryCount is sources × max(1, listeners) and normalizeStored caps the two SEPARATELY: one stored row can
+		// hold 1,024 × 32 = 32,768 entries, so three such rows (98,304) exceed ENTRY_LIMIT (65,536).
+		const sources = Array.from({ length: 1024 }, (_, i) => `2001:db8:${(i + 1).toString(16)}::/128`);
+		const listeners = Array.from({ length: 32 }, (_, i) => `listener${i}`);
+		const row = (name, order) => ({ id: name, name, order, match: { sources: [...sources], listeners: [...listeners], networks: [] }, recursion: false, internal: false, transfers: false, blocking: null, description: null });
+		const out = checkViews({ rows: [row("alpha", 10), row("bravo", 20), row("charlie", 30)], defaultRow: { key: "default", view: "alpha" }, publicRecursion: false, privateRanges: [], references: null });
+		const budget = out.warnings.filter((warning) => warning.code === "TOO_MANY" && warning.message.includes("65,536"));
+		expect(budget).toHaveLength(1);
+		expect(budget[0].id).toBe("charlie"); // the drop starts from the end and never takes the default
+		expect(out.warnings.some((warning) => warning.code === "TOO_MANY" && warning.id === "alpha")).toBe(false);
+		expect(out.warnings.some((warning) => warning.code === "TOO_MANY" && warning.id === "bravo")).toBe(false);
+	});
+
+	describe("the stored-data and build warnings", () => {
 	it("UNREACHABLE_VIEW NO_SOURCES on a non-default empty view, and none on the default", () => {
 		const out = checkViews(input({
 			rows: [row({ name: "draft" }), row({ name: "public", order: 100 })],

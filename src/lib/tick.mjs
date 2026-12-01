@@ -29,6 +29,17 @@ import { setStatus, snapshot, statusNow } from "./state.mjs";
 /** How long a fault holds the tick off before the next run retries (§6.3 step 5, §6.5). */
 export const BACKOFF_MS = 5000;
 
+/** A push failure, rethrown for the run's rejection handler. The real cause may be a frozen Error, a string or null
+ * — a rejection is never mutated (the r2 review's should-fix) — so it rides here, and the handler keeps `dirty`
+ * false and records the real cause in `lastFault`. */
+class PushFailure extends Error {
+	constructor(cause) {
+		super(cause?.message ?? String(cause));
+		this.cause = cause;
+		this.pushFailed = true;
+	}
+}
+
 /**
  * @param {{ query(type: string): Promise<object[]>, apply(mutation: object): Promise<unknown>, push(kind: string, snapshot: object): Promise<{ ok: true, version: number }>, readSetting(name: string): Promise<unknown>, log?(message: string): void, now?(): number }} deps -
  *   `query` the store read (views' own partition), `apply` the record apply the seed writes through, `push` the
@@ -82,7 +93,7 @@ export function createTick({ query, apply, push, readSetting, log = (message) =>
 			let out;
 			if (dirty) {
 				dirty = false;
-				out = await compileViews({ query, readSetting, now: () => new Date(now()), seq, staleFrom: lastSwapped });
+				out = await compileViews({ query, readSetting, now: () => new Date(now()), seq, staleFrom: lastSwapped, isStopped: () => stopped });
 				if (out.swapped && !stopped) {
 					lastSwapped = Math.max(lastSwapped, seq);
 					pushPending = true;
@@ -102,13 +113,12 @@ export function createTick({ query, apply, push, readSetting, log = (message) =>
 					setStatus({ ...statusNow(), push: { ok: true, version: answer.version, at: new Date(now()).toISOString() } });
 				} catch (err) {
 					setStatus({ ...statusNow(), push: { ok: false, code: err?.code ?? "PUSH_FAILED", at: new Date(now()).toISOString() } });
-					err.pushFailed = true; // the rejection handler must not re-mark dirty: the data is fine, only the push failed
-					throw err;
+					throw new PushFailure(err); // the rejection handler must not re-mark dirty: the data is fine, only the push failed
 				}
 			}
 			return out;
 		} finally {
-			sync();
+			if (!stopped) sync(); // a stopped tick's flags belong to no activation — the re-activate cleared the state
 		}
 	}
 
@@ -142,9 +152,10 @@ export function createTick({ query, apply, push, readSetting, log = (message) =>
 				},
 				(err) => {
 					inFlight = null;
-					if (!err?.pushFailed) dirty = true; // a push failure leaves the store clean — only the push retries
+					const push = err instanceof PushFailure;
+					if (!push) dirty = true; // a push failure leaves the store clean — only the push retries
 					backoffUntil = now() + BACKOFF_MS;
-					recordFault("the compile pass failed; the last snapshot keeps serving and the tick retries after the backoff", err);
+					recordFault("the compile pass failed; the last snapshot keeps serving and the tick retries after the backoff", push ? err.cause : err);
 					settle(seq, err, null);
 				}
 			);
@@ -155,8 +166,10 @@ export function createTick({ query, apply, push, readSetting, log = (message) =>
 			dirty = true;
 			sync();
 		},
-		/** The `compile` leaf (§6.3): mark dirty, note the sequence now, await the first pass that starts after the call. */
+		/** The `compile` leaf (§6.3): mark dirty, note the sequence now, await the first pass that starts after the call.
+		 * A stopped tick rejects at once — no run will ever fire to settle the waiter. */
 		compile() {
+			if (stopped) return Promise.reject(new Error("views: the compile tick was stopped before the pass ran"));
 			const want = seqCounter;
 			dirty = true;
 			sync();

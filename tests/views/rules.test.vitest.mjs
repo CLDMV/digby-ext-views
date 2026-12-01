@@ -494,6 +494,20 @@ describe("refuse (§15.3)", () => {
 	});
 });
 
+describe("the op-shape and delete-shape refusals (the r2 review's coverage)", () => {
+	it("BAD_VIEW on a write whose op is neither create, update nor delete", () => {
+		refused(() => validateViewWrite({ op: "rename", fields: { name: "lan" } }, null, null, deps()), "BAD_VIEW", "op");
+	});
+
+	it("VIEW_NOT_FOUND on a delete of a view that is not stored", () => {
+		refused(() => validateViewWrite({ op: "delete", id: "nope" }, null, null, deps()), "VIEW_NOT_FOUND", "name");
+	});
+
+	it("BAD_DEFAULT on a view-default write whose op is neither create, update nor delete", () => {
+		refused(() => validateDefaultWrite({ op: "intent", fields: { view: "lan" } }, null, null, deps()), "BAD_DEFAULT", "view");
+	});
+});
+
 describe("toAnswer (§15.3)", () => {
 	it("a ViewError becomes an ActionAnswer with the code and the field", () => {
 		let thrown = null;
