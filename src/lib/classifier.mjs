@@ -17,7 +17,8 @@
  * fingerprint's `node:crypto` lives in V4's `compile-run.mjs` (§5). `buildClassifier` builds the listener and
  * listener-agnostic tables, resolves every table cell's winner at build time, and freezes a `ResultPair` per entry
  * — `{ lan, wan }`, identical but for `isLan` — so a classify call allocates nothing on the IPv4 path and the same
- * client always gets the same object. The lookup (§4.7) merges the two tables' descending prefix-length lists,
+ * client hits the same frozen object (the parse allocates one small object per call; the lookup itself allocates
+ * nothing on the IPv4 path). The lookup (§4.7) merges the two tables' descending prefix-length lists,
  * probing the listener table first at equal length (the listener tiebreak), and falls through to the default
  * view's pair, or `FALLBACK_VIEW`'s when there is no usable default. The build collects the warnings of §4.8 and
  * exports the fingerprint input of §5.
@@ -25,6 +26,14 @@
 
 import { contains, key, parseCidr, parseClient } from "./cidr.mjs";
 import { ViewError } from "./errors.mjs";
+
+/** The build's warning messages (§4.8, §15.2's `{ code, …, message }` shape). */
+const MESSAGE = {
+	SHADOWED_SOURCE: (w) => `"${w.source}" in view "${w.view}" loses an exact tie to "${w.winner}"${w.listener ? ` on listener "${w.listener}"` : ""} — only the winner serves it`,
+	REDUNDANT_SOURCE: (w) => `"${w.source}" is inside "${w.covering}" in the same view — it never wins`,
+	UNREACHABLE_VIEW: (w) => (w.reason === "NO_SOURCES" ? `the view has no sources and is not the default — it matches nothing` : `every source loses an exact tie — the view matches nothing`),
+	IPV6_ONLY_LISTENER: (w) => `the view's sources are all IPv6 — a mapped IPv4 client on its listeners never matches`
+};
 
 /** The fallback answer when nothing matches and there is no usable default (§4.6). Its name fails the grammar, so
  * no record can ever take it; `order: Infinity` loses every comparison it could enter. */
@@ -107,20 +116,12 @@ function listenerFamilyTables(listenerTables, listener) {
 	return tables;
 }
 
-/** Parse a stored source defensively: `normalizeStored` refuses a bad one before the build sees it, but the build
- * never faults on data. Returns null for an unparseable source. */
-function safeParse(source) {
-	try {
-		return parseCidr(source);
-	} catch {
-		return null;
-	}
-}
-
-/** The canonical sources of a view, or the two /0 entries the `*` token stands for. */
+/** The canonical sources of a view, or the two /0 entries the `*` token stands for. The build's inputs are
+ * normalized rows — `normalizeStored` refused a bad source before the build saw it — so a parse failure here is a
+ * bug and throws, per §6.4 step 8 ("a buildClassifier throw is a bug"). */
 function sourcesOf(view) {
 	const sources = view.match?.sources ?? [];
-	return sources.map((source) => (source === "*" ? [{ family: 4, value: 0, length: 0, canonical: "*" }, { family: 6, value: 0n, length: 0, canonical: "*" }] : [safeParse(source)].filter((parsed) => parsed !== null))).flat();
+	return sources.map((source) => (source === "*" ? [{ family: 4, value: 0, length: 0, canonical: "*" }, { family: 6, value: 0n, length: 0, canonical: "*" }] : [parseCidr(source)])).flat();
 }
 
 /**
@@ -162,39 +163,46 @@ export function buildClassifier({ views, defaultName, privateTable }) {
 	// where there is one), then warn every losing candidate — a SHADOWED_SOURCE is an exact tie lost inside ONE
 	// table (§4.8). A listener view beating a listener-agnostic view on the same CIDR is the designed tiebreak and
 	// is not warned: the two tables never meet here.
+	const shadowSeen = new Set();
+	const shadowed = (loser, winner, listener) => {
+		lose(loser.name);
+		const warning = { code: "SHADOWED_SOURCE", view: loser.name, source: loser.source, winner: winner.name, ...(listener !== null ? { listener } : {}) };
+		// A `*` view ties in BOTH families' cells; the two warnings are identical, so one is kept (the r1 review's nit).
+		const dedupeKey = JSON.stringify(warning);
+		if (shadowSeen.has(dedupeKey)) return;
+		shadowSeen.add(dedupeKey);
+		warning.message = MESSAGE.SHADOWED_SOURCE(warning);
+		warnings.push(warning);
+	};
 	for (const [listener, tables] of listenerTables) {
 		for (const family of [4, 6]) {
 			seal(
 				tables[family],
-				(winner, shadowed) => pairFor(winner.view, { by: "source", source: winner.source, listener }, shadowed),
-				(loser, winner) => {
-					lose(loser.name);
-					warnings.push({ code: "SHADOWED_SOURCE", view: loser.name, source: loser.source, winner: winner.name, ...(listener !== null ? { listener } : {}) });
-				}
+				(winner, names) => pairFor(winner.view, { by: "source", source: winner.source, listener }, names),
+				(loser, winner) => shadowed(loser, winner, listener)
 			);
 		}
 	}
 	for (const family of [4, 6]) {
 		seal(
 			agnostic[family],
-			(winner, shadowed) => pairFor(winner.view, { by: "source", source: winner.source, listener: null }, shadowed),
-			(loser, winner) => {
-				lose(loser.name);
-				warnings.push({ code: "SHADOWED_SOURCE", view: loser.name, source: loser.source, winner: winner.name });
-			}
+			(winner, names) => pairFor(winner.view, { by: "source", source: winner.source, listener: null }, names),
+			(loser, winner) => shadowed(loser, winner, null)
 		);
 	}
 
 	// REDUNDANT_SOURCE (§4.8): a CIDR nested inside another CIDR of the same view.
 	for (const view of all) {
 		const sources = view.match?.sources ?? [];
-		const parsed = sources.map((source) => (source === "*" ? null : safeParse(source)));
+		const parsed = sources.map((source) => (source === "*" ? null : parseCidr(source)));
 		for (let i = 0; i < parsed.length; i++) {
 			if (parsed[i] === null) continue;
 			for (let j = 0; j < parsed.length; j++) {
 				if (i === j || parsed[j] === null) continue;
 				if (contains(parsed[j], parsed[i])) {
-					warnings.push({ code: "REDUNDANT_SOURCE", view: view.name, source: sources[i], covering: sources[j] });
+					const warning = { code: "REDUNDANT_SOURCE", view: view.name, source: sources[i], covering: sources[j] };
+					warning.message = MESSAGE.REDUNDANT_SOURCE(warning);
+					warnings.push(warning);
 					break;
 				}
 			}
@@ -207,12 +215,18 @@ export function buildClassifier({ views, defaultName, privateTable }) {
 	for (const view of all) {
 		const sources = view.match?.sources ?? [];
 		if (sources.length === 0) {
-			if (view.name !== defaultNameOrNull) warnings.push({ code: "UNREACHABLE_VIEW", view: view.name, reason: "NO_SOURCES" });
+			if (view.name !== defaultNameOrNull) {
+				const warning = { code: "UNREACHABLE_VIEW", view: view.name, reason: "NO_SOURCES" };
+				warning.message = MESSAGE.UNREACHABLE_VIEW(warning);
+				warnings.push(warning);
+			}
 			continue;
 		}
 		const record = cells.get(view.name);
 		if (record && record.inserted > 0 && record.lost >= record.inserted) {
-			warnings.push({ code: "UNREACHABLE_VIEW", view: view.name, reason: "ALL_SHADOWED" });
+			const warning = { code: "UNREACHABLE_VIEW", view: view.name, reason: "ALL_SHADOWED" };
+			warning.message = MESSAGE.UNREACHABLE_VIEW(warning);
+			warnings.push(warning);
 		}
 	}
 
@@ -221,8 +235,10 @@ export function buildClassifier({ views, defaultName, privateTable }) {
 	for (const view of all) {
 		const sources = view.match?.sources ?? [];
 		const listeners = view.match?.listeners ?? [];
-		if (listeners.length > 0 && sources.length > 0 && sources.every((source) => source !== "*" && safeParse(source)?.family === 6)) {
-			warnings.push({ code: "IPV6_ONLY_LISTENER", view: view.name });
+		if (listeners.length > 0 && sources.length > 0 && sources.every((source) => source !== "*" && parseCidr(source).family === 6)) {
+			const warning = { code: "IPV6_ONLY_LISTENER", view: view.name };
+			warning.message = MESSAGE.IPV6_ONLY_LISTENER(warning);
+			warnings.push(warning);
 		}
 	}
 
@@ -231,8 +247,8 @@ export function buildClassifier({ views, defaultName, privateTable }) {
 	for (const entry of privateTable ?? []) {
 		insert(privateTables[entry.family], entry.family, entry.length, key(entry, entry.length), true);
 	}
-	seal(privateTables[4], () => null);
-	seal(privateTables[6], () => null);
+	seal(privateTables[4], () => null, () => {}); // a no-op: parsePrivateTable de-duplicates, but a hand-built table may not
+	seal(privateTables[6], () => null, () => {});
 
 	/** Is the client inside the private table? At most D_p masked-key probes (§4.7). */
 	function isPrivate(a) {
@@ -283,7 +299,7 @@ export function buildClassifier({ views, defaultName, privateTable }) {
 		return lan ? fallthrough.lan : fallthrough.wan;
 	}
 
-	return Object.freeze({ classify, warnings, entries });
+	return Object.freeze({ classify, warnings: Object.freeze(warnings), entries });
 }
 
 /**

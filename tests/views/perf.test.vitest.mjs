@@ -32,13 +32,13 @@ const V4_LENGTHS = [0, 24, 25, 26, 27, 28, 29, 30, 31, 32];
 /** The IPv6 lengths: 20 of them inside 2001:db8::/32, spread from /32 to /128. */
 const V6_LENGTHS = Array.from({ length: 20 }, (_, i) => 32 + Math.floor(i * (96 / 19)));
 
-/** An IPv4 CIDR at `length` inside the documentation ranges, host bits clean. */
+/** An IPv4 CIDR at `length` inside the documentation ranges, in network form — host bits below the prefix are
+ * refused, so the sources are the masked networks. */
 function v4Cidr(length, index) {
 	if (length === 0) return "0.0.0.0/0";
 	const base = [(192 << 24) | (2 << 8), (198 << 24) | (51 << 16) | (100 << 8), (203 << 24) | (113 << 8)][index % 3];
 	const mask = (0xffffffff << (32 - length)) >>> 0;
-	const host = (index * 2654435761) >>> 0; // a deterministic spread
-	const value = ((base & mask) | (host & ~mask)) >>> 0;
+	const value = (base & mask) >>> 0;
 	return `${[(value >>> 24) & 255, (value >>> 16) & 255, (value >>> 8) & 255, value & 255].join(".")}/${length}`;
 }
 
@@ -63,7 +63,8 @@ function build(viewCount, sourcesPerView, family) {
 			const source = family === 4 ? v4Cidr(lengths[s % lengths.length], v * sourcesPerView + s) : v6Cidr(lengths[s % lengths.length], v * sourcesPerView + s);
 			sources.push(source);
 		}
-		views.push({ name: `view${v}`, order: v, match: { sources, listeners: [], networks: [] }, recursion: false, internal: false, effectiveRecursion: false });
+		// Every view carries one listener, so the large build's D₁ is measured too (the r1 review's should-fix 7).
+		views.push({ name: `view${v}`, order: v, match: { sources, listeners: ["pods"], networks: [] }, recursion: false, internal: false, effectiveRecursion: false });
 	}
 	return buildClassifier({ views, defaultName: viewCount > 0 ? "view0" : null, privateTable: TABLE });
 }
@@ -73,8 +74,9 @@ function queries(family) {
 	const list = [];
 	for (let i = 0; i < 1000; i++) {
 		if (family === 4) {
+			// Inside the three documentation /24s: the base network with a random final octet (§17.2).
 			const base = [(192 << 24) | (2 << 8), (198 << 24) | (51 << 16) | (100 << 8), (203 << 24) | (113 << 8)][i % 3];
-			const value = (base | ((i * 2654435761) >>> 0 & 0x00ffffff)) >>> 0;
+			const value = (base | ((i * 2654435761) >>> 0 & 0xff)) >>> 0;
 			list.push(`${[(value >>> 24) & 255, (value >>> 16) & 255, (value >>> 8) & 255, value & 255].join(".")}`);
 		} else {
 			const value = (0x20010db8n << 96n) | (BigInt(i) * 0x9e3779b97f4a7c15n & ((1n << 96n) - 1n));
@@ -90,7 +92,9 @@ function queries(family) {
 function medianMicros(builtClassifier, list) {
 	const run = () => {
 		const start = performance.now();
-		for (let i = 0; i < 1000; i++) builtClassifier.classify(list[i % list.length], i % 3 === 0 ? null : "udp-lan");
+		// The listener is one the views name, so the listener table is probed on every call (the r1 review's
+		// should-fix 7); every third call passes null to keep the agnostic path measured too.
+		for (let i = 0; i < 1000; i++) builtClassifier.classify(list[i % list.length], i % 3 === 0 ? null : "pods");
 		return ((performance.now() - start) / 1000) * 1000;
 	};
 	run(); // warm-up

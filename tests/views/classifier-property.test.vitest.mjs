@@ -26,7 +26,31 @@
 import { describe, expect, it } from "vitest";
 import { buildClassifier } from "../../src/lib/classifier.mjs";
 import { parsePrivateTable } from "../../src/lib/cidr.mjs";
-import { referenceClassify } from "../helpers/reference.mjs";
+import { parseSourceReference, referenceClassify } from "../helpers/reference.mjs";
+
+/** An address INSIDE the CIDR, as a client the classifier accepts — dotted or mapped for IPv4, a full-form string
+ * or a 16-byte Uint8Array for IPv6 — so the /48–/128 walk and isLan-by-address are really exercised
+ * (the r1 review's should-fix 2). */
+function clientInside(text, g) {
+	const parsed = parseSourceReference(text);
+	if (parsed === null) return null;
+	if (parsed.family === 4) {
+		let value = BigInt(parsed.value);
+		const bits = 32n - BigInt(parsed.length);
+		if (bits > 0n) value |= BigInt(g.int(0, Number((1n << bits) - 1n)));
+		const dotted = `${(value >> 24n) & 255n}.${(value >> 16n) & 255n}.${(value >> 8n) & 255n}.${value & 255n}`;
+		return g.chance(0.5) ? dotted : `::ffff:${dotted}`;
+	}
+	let value = parsed.value;
+	const bits = 128n - BigInt(parsed.length);
+	for (let bit = 0; bit < Number(bits); bit++) if (g.chance(0.5)) value |= 1n << BigInt(127 - parsed.length - bit);
+	const groups = [];
+	for (let i = 0; i < 8; i++) groups.push(Number((value >> BigInt((7 - i) * 16)) & 0xffffn).toString(16));
+	if (g.chance(0.5)) return groups.join(":");
+	const bytes = new Uint8Array(16);
+	for (let i = 0; i < 16; i++) bytes[i] = Number((value >> BigInt((15 - i) * 8)) & 0xffn);
+	return bytes;
+}
 
 /** mulberry32: small, fast, good enough for test data (the wire suite's prng shape, copied, not imported). */
 function prng(seed) {
@@ -85,7 +109,7 @@ function v6Source(g) {
 function mappedSource(g) {
 	const length = g.pick([96, 112, 120, 128]);
 	if (length === 96) return "::ffff:0:0/96";
-	if (length === 112) return "::ffff:192.0.0.0/112";
+	if (length === 112) return "::ffff:198.51.0.0/112";
 	if (length === 120) return "::ffff:192.0.2.0/120";
 	return `::ffff:192.0.2.${g.int(0, 255)}/128`;
 }
@@ -168,7 +192,17 @@ describe("the classifier property (§17.5)", () => {
 			const { table } = parsePrivateTable(one.privateRanges);
 			const builtClassifier = buildClassifier({ views: one.views, defaultName: one.defaultName, privateTable: table });
 			for (let q = 0; q < 300; q++) {
-				const theClient = client(g);
+				// Half the queries draw the client from INSIDE a drawn source or private range, so the longest
+				// /48–/128 prefix walk and isLan-by-address actually hit (the r1 review's should-fix 2); the other
+				// half stays random over the same ranges.
+				let theClient = client(g);
+				if (g.chance(0.5)) {
+					const pool = [...one.views.flatMap((v) => v.match?.sources ?? []), ...one.privateRanges].filter((text) => text && text !== "::/0");
+					if (pool.length > 0) {
+						const drawn = clientInside(g.pick(pool), g);
+						if (drawn !== null) theClient = drawn;
+					}
+				}
 				const theListener = g.chance(0.5) ? g.pick(LISTENER_POOL) : g.chance(0.5) ? null : "nosuch";
 				const got = builtClassifier.classify(theClient, theListener);
 				const want = referenceClassify(one, theClient, theListener);

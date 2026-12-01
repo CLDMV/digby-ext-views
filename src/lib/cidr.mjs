@@ -247,6 +247,10 @@ export function parseClient(input) {
 	if (typeof input === "string") {
 		const pct = input.indexOf("%");
 		const text = pct === -1 ? input : input.slice(0, pct);
+		if (!text.includes(":") && pct !== -1) {
+			// A %zone is an IPv6 zone id (RFC 4007); an IPv4 string never carries one.
+			throw new ViewError("BAD_ADDRESS", `"${input}" carries a zone id — an IPv4 address has none`, { field: "client" });
+		}
 		if (text.includes(":")) {
 			const value = parseIPv6(text);
 			if (value === null) {
@@ -327,12 +331,14 @@ export function parsePrivateTable(value) {
 		}
 		const dedupeKey = `${parsed.family}|${parsed.value}|${parsed.length}`;
 		if (seen.has(dedupeKey)) continue; // duplicates collapse
+		if (table.length >= PRIVATE_TABLE_LIMIT) {
+			// The cap stops the parse — the input is never read unbounded — and LIMIT names the RAW index where the
+			// budget ran out (the r1 review's nit; the index was a count of distinct entries before).
+			warnings.push({ code: "BAD_PRIVATE_RANGE", reason: "LIMIT", index: i, message: `privateRanges carries more than ${PRIVATE_TABLE_LIMIT} usable entries — the rest are skipped` });
+			break;
+		}
 		seen.add(dedupeKey);
 		table.push(parsed);
-	}
-	if (table.length > PRIVATE_TABLE_LIMIT) {
-		table.length = PRIVATE_TABLE_LIMIT;
-		warnings.push({ code: "BAD_PRIVATE_RANGE", reason: "LIMIT", index: PRIVATE_TABLE_LIMIT, message: `privateRanges carries more than ${PRIVATE_TABLE_LIMIT} usable entries — the rest are skipped` });
 	}
 	if (table.length === 0) {
 		warnings.push({ code: "NO_PRIVATE_RANGES", reason: "EMPTY", message: "the private-range table is empty — no client is LAN by address, and BROAD is not judged" });
@@ -340,11 +346,34 @@ export function parsePrivateTable(value) {
 	return { table, warnings };
 }
 
-/** Is the CIDR BROAD (§3.5 condition 4): shorter than /24 for IPv4 or /48 for IPv6, overlapping space outside the
- * private table? Evaluated only when the table is non-empty; with an empty table nothing is BROAD. */
+/** Is the CIDR BROAD (§3.5 condition 4): shorter than /24 for IPv4 or /48 for IPv6, overlapping space OUTSIDE the
+ * private table? Evaluated only when the table is non-empty; with an empty table nothing is BROAD. The test is
+ * against the UNION of the table's entries: a source covered only by several entries together is not BROAD. The
+ * union check is interval arithmetic over the same family: sort the entries that overlap the source by network,
+ * merge them, and see whether the merged intervals cover the source end to end. */
 export function isBroad(cidr, privateTable) {
 	if (privateTable.length === 0) return false;
 	const floor = cidr.family === 4 ? 24 : 48;
 	if (cidr.length >= floor) return false;
-	return !privateTable.some((entry) => contains(entry, cidr));
+	const bits = cidr.family === 4 ? 32n : 128n;
+	const size = 1n << (bits - BigInt(cidr.length)); // the source spans this many addresses
+	const start = BigInt(cidr.value);
+	const end = start + size; // exclusive
+	// CIDR networks are nested or disjoint, so an entry overlaps the source exactly when one contains the other;
+	// entries inside the source contribute their clipped part of it.
+	const covering = privateTable
+		.filter((entry) => entry.family === cidr.family && (contains(entry, cidr) || contains(cidr, entry)))
+		.map((entry) => {
+			const entrySize = 1n << (bits - BigInt(entry.length));
+			const at = BigInt(entry.value);
+			return [at < start ? start : at, at + entrySize > end ? end : at + entrySize];
+		})
+		.sort((a, b) => (a[0] < b[0] ? -1 : 1));
+	let reach = start;
+	for (const [from, to] of covering) {
+		if (from > reach) return true; // a gap before this entry: space outside the table
+		if (to > reach) reach = to;
+		if (reach >= end) return false; // the union covers the source
+	}
+	return reach < end;
 }

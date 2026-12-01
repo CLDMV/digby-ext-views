@@ -49,7 +49,7 @@ describe("the stored-data and build warnings", () => {
 			rows: [row({ name: "draft" }), row({ name: "public", order: 100 })],
 			defaultRow: { key: "default", view: "public" }
 		}));
-		expect(out.warnings).toContainEqual({ code: "UNREACHABLE_VIEW", view: "draft", reason: "NO_SOURCES" });
+		expect(out.warnings).toContainEqual(expect.objectContaining({ code: "UNREACHABLE_VIEW", view: "draft", reason: "NO_SOURCES" }));
 		expect(out.warnings.some((w) => w.view === "public")).toBe(false);
 	});
 
@@ -58,7 +58,7 @@ describe("the stored-data and build warnings", () => {
 			rows: [row({ name: "lan", sources: ["192.0.2.0/24"] }), row({ name: "lan-old", order: 15, sources: ["192.0.2.0/24"] })],
 			defaultRow: { key: "default", view: "lan" }
 		}));
-		expect(out.warnings).toContainEqual({ code: "UNREACHABLE_VIEW", view: "lan-old", reason: "ALL_SHADOWED" });
+		expect(out.warnings).toContainEqual(expect.objectContaining({ code: "UNREACHABLE_VIEW", view: "lan-old", reason: "ALL_SHADOWED" }));
 	});
 
 	it("no SHADOWED_SOURCE for a listener tiebreak; it names the listener inside a listener table", () => {
@@ -73,19 +73,19 @@ describe("the stored-data and build warnings", () => {
 		const out = checkViews(input({
 			rows: [row({ name: "lan-dns", order: 12, sources: ["192.0.2.0/24"], listeners: ["udp-dns"] }), row({ name: "lan-dns-old", order: 15, sources: ["192.0.2.0/24"], listeners: ["udp-dns"] })]
 		}));
-		expect(out.warnings).toContainEqual({ code: "SHADOWED_SOURCE", view: "lan-dns-old", source: "192.0.2.0/24", winner: "lan-dns", listener: "udp-dns" });
+		expect(out.warnings).toContainEqual(expect.objectContaining({ code: "SHADOWED_SOURCE", view: "lan-dns-old", source: "192.0.2.0/24", winner: "lan-dns", listener: "udp-dns" }));
 	});
 
 	it("REDUNDANT_SOURCE for a CIDR nested in the same view", () => {
 		const out = checkViews(input({ rows: [row({ name: "lan", sources: ["192.0.2.0/24", "192.0.2.53/32"] })] }));
-		expect(out.warnings).toContainEqual({ code: "REDUNDANT_SOURCE", view: "lan", source: "192.0.2.53/32", covering: "192.0.2.0/24" });
+		expect(out.warnings).toContainEqual(expect.objectContaining({ code: "REDUNDANT_SOURCE", view: "lan", source: "192.0.2.53/32", covering: "192.0.2.0/24" }));
 	});
 });
 
 describe("OPEN_RESOLVER (§9.2)", () => {
 	it("a recursive * view with listeners", () => {
 		const out = checkViews(input({ rows: [row({ name: "open", recursion: true, sources: ["*"], listeners: ["pods"] })], publicRecursion: true }));
-		expect(out.warnings).toContainEqual({ code: "OPEN_RESOLVER", view: "open" });
+		expect(out.warnings).toContainEqual(expect.objectContaining({ code: "OPEN_RESOLVER", view: "open" }));
 	});
 
 	it("a recursive /0 view", () => {
@@ -105,19 +105,19 @@ describe("OPEN_RESOLVER (§9.2)", () => {
 });
 
 describe("INTERNAL_PUBLIC_RANGE (§9.2)", () => {
-	it("ANY for *", () => {
+	it("ANY for *, with §9.2's message", () => {
 		const out = checkViews(input({ rows: [row({ name: "lan", internal: true, recursion: true, sources: ["*"] })] }));
-		expect(out.warnings).toContainEqual({ code: "INTERNAL_PUBLIC_RANGE", view: "lan", reason: "ANY" });
+		expect(out.warnings).toContainEqual({ code: "INTERNAL_PUBLIC_RANGE", view: "lan", reason: "ANY", message: "every client in this view gets private answers and private zones" });
 	});
 
 	it("ANY for an internal default", () => {
 		const out = checkViews(input({ rows: [row({ name: "lan", internal: true, recursion: true })], defaultRow: { key: "default", view: "lan" } }));
-		expect(out.warnings).toContainEqual({ code: "INTERNAL_PUBLIC_RANGE", view: "lan", reason: "ANY" });
+		expect(out.warnings).toContainEqual(expect.objectContaining({ code: "INTERNAL_PUBLIC_RANGE", view: "lan", reason: "ANY" }));
 	});
 
 	it("BROAD for a broad public source against the fixture table", () => {
 		const out = checkViews(input({ rows: [row({ name: "lan", internal: true, recursion: true, sources: ["2001:db8:8000::/33"] })] }));
-		expect(out.warnings).toContainEqual({ code: "INTERNAL_PUBLIC_RANGE", view: "lan", reason: "BROAD" });
+		expect(out.warnings).toContainEqual(expect.objectContaining({ code: "INTERNAL_PUBLIC_RANGE", view: "lan", reason: "BROAD" }));
 	});
 
 	it("nothing for a public /28 or a fixture-private range", () => {
@@ -129,7 +129,7 @@ describe("INTERNAL_PUBLIC_RANGE (§9.2)", () => {
 describe("the switch's reports", () => {
 	it("RECURSION_SUPPRESSED for a stored recursive non-internal view with the switch off", () => {
 		const out = checkViews(input({ rows: [row({ name: "lan", recursion: true })] }));
-		expect(out.warnings).toContainEqual({ code: "RECURSION_SUPPRESSED", view: "lan" });
+		expect(out.warnings).toContainEqual(expect.objectContaining({ code: "RECURSION_SUPPRESSED", view: "lan" }));
 	});
 
 	it("no RECURSION_SUPPRESSED with the switch on, but PUBLIC_RESOLVER_ENABLED appears", () => {
@@ -147,7 +147,7 @@ describe("the switch's reports", () => {
 describe("IPV6_ONLY_LISTENER", () => {
 	it("a listener view with only IPv6 sources", () => {
 		const out = checkViews(input({ rows: [row({ name: "lan", sources: ["2001:db8::/48"], listeners: ["udp-lan"] })] }));
-		expect(out.warnings).toContainEqual({ code: "IPV6_ONLY_LISTENER", view: "lan" });
+		expect(out.warnings).toContainEqual(expect.objectContaining({ code: "IPV6_ONLY_LISTENER", view: "lan" }));
 	});
 
 	it("not for a view with an IPv4 source or no listeners", () => {
@@ -164,15 +164,15 @@ describe("the zones-reference reports", () => {
 			rows: [row({ name: "lan" })],
 			references: [{ view: "nosuch", zones: ["example.com."], forwards: [] }]
 		}));
-		expect(out.warnings).toContainEqual({ code: "DANGLING_ZONE_VIEW", view: "nosuch", zone: "example.com." });
+		expect(out.warnings).toContainEqual(expect.objectContaining({ code: "DANGLING_ZONE_VIEW", view: "nosuch", zone: "example.com." }));
 	});
 
-	it("FORWARD_VIEW_NO_RECURSION for a live view named by a forward zone with effective recursion off", () => {
+	it("FORWARD_VIEW_NO_RECURSION for a live view named by a forward zone, with §9.2's message", () => {
 		const out = checkViews(input({
 			rows: [row({ name: "lan" })],
 			references: [{ view: "lan", zones: [], forwards: ["example.net."] }]
 		}));
-		expect(out.warnings).toContainEqual({ code: "FORWARD_VIEW_NO_RECURSION", view: "lan", zone: "example.net." });
+		expect(out.warnings).toContainEqual({ code: "FORWARD_VIEW_NO_RECURSION", view: "lan", zone: "example.net.", message: `zone "example.net." forwards for view "lan", but the view has recursion off, so it never will` });
 	});
 
 	it("a live recursive view named by a forward zone is clean", () => {
@@ -212,7 +212,7 @@ describe("the limits and the skips", () => {
 	it("a bad stored row is skipped with BAD_STORED_VIEW { id, rule }", () => {
 		const bad = { id: "v-bad", name: "LAN", order: 10, match: { sources: [], listeners: [], networks: [] }, recursion: false, internal: false };
 		const out = checkViews(input({ rows: [bad, row({ name: "lan" })] }));
-		expect(out.warnings).toContainEqual({ code: "BAD_STORED_VIEW", id: "v-bad", rule: "BAD_NAME" });
+		expect(out.warnings).toContainEqual(expect.objectContaining({ code: "BAD_STORED_VIEW", id: "v-bad", rule: "BAD_NAME" }));
 	});
 
 	it("more than 64 rows: the default is kept first, the rest by (order, name), and the drops are TOO_MANY", () => {
@@ -258,5 +258,25 @@ describe("the limits and the skips", () => {
 	it("ok is always true in slice 1", () => {
 		const out = checkViews(input({ rows: [row({ name: "lan" })], privateRanges: "nope" }));
 		expect(out.ok).toBe(true);
+	});
+
+	it("every warning carries a message (the r1 review's M4)", () => {
+		const rows = [
+			row({ name: "lan", recursion: true }),
+			row({ name: "open", recursion: true, sources: ["*"], listeners: ["pods"], internal: true, order: 20 }),
+			row({ name: "v6", sources: ["2001:db8::/48"], listeners: ["udp-lan"], order: 30 }),
+			row({ name: "old", order: 40, sources: ["192.0.2.0/24"] }),
+			{ id: "v-bad", name: "LAN", order: 50, match: { sources: [], listeners: [], networks: [] }, recursion: false, internal: false }
+		];
+		const out = checkViews(input({
+			rows,
+			publicRecursion: true,
+			references: [{ view: "nosuch", zones: ["example.com."], forwards: [] }, { view: "lan", zones: [], forwards: ["example.net."] }]
+		}));
+		expect(out.warnings.length).toBeGreaterThan(4);
+		for (const warning of out.warnings) {
+			expect(typeof warning.message, `${warning.code} carries no message`).toBe("string");
+			expect(warning.message.length).toBeGreaterThan(0);
+		}
 	});
 });

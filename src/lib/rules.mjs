@@ -21,19 +21,19 @@
  */
 
 import { answer } from "@cldmv/rummage/answer";
-import { ViewError, refuse } from "./errors.mjs";
-import { contains, isBroad, parseCidr, parsePrivateTable } from "./cidr.mjs";
+import { ViewError } from "./errors.mjs";
+import { isBroad, parseCidr, parsePrivateTable } from "./cidr.mjs";
 import { FALLBACK_VIEW_NAME, isViewName, RESERVED_VIEW_NAME } from "./names.mjs";
+import { effectiveRecursionOf, ENTRY_LIMIT, isAnySources, isPublicRecursive, isZeroPair, LISTENER_LIMIT, ORDER_MAX, SOURCE_LIMIT, VIEW_LIMIT } from "./limits.mjs";
+import { entryCount } from "./classifier.mjs";
 
-/** The limits (§4.3): 64 views, 1,024 sources and 32 listeners per view, 65,536 entries in total. */
-export const VIEW_LIMIT = 64;
-export const SOURCE_LIMIT = 1024;
-export const LISTENER_LIMIT = 32;
-export const ENTRY_LIMIT = 65536;
-export const ORDER_MAX = 1_000_000;
+export { effectiveRecursionOf, isPublicRecursive };
 
 /** The shape fields a write may carry; everything else is dropped (§2.4). */
 const SHAPE_FIELDS = ["name", "order", "match", "recursion", "internal", "transfers", "blocking", "description"];
+
+/** Every control character except tab (the r1 review's M3): U+0000–U+0008, U+000A–U+001F, U+007F–U+009F. */
+const CONTROL_CHARS = /[\u0000-\u0008\u000a-\u001f\u007f-\u009f]/;
 
 /** The default answer field per code, when the ViewError carries none of its own (§15.1). */
 const FIELD = {
@@ -80,9 +80,6 @@ function nextOrder(rows) {
 	const highest = rows.reduce((max, row) => (typeof row?.order === "number" && Number.isInteger(row.order) && row.order > max ? row.order : max), 0);
 	return Math.min(highest + 10, ORDER_MAX);
 }
-
-/** Is this a `*`-only list? The token stands for both /0s and is handled before parsing (§2.4). */
-const isAnySources = (sources) => sources.length === 1 && sources[0] === "*";
 
 /**
  * Normalize and rule-check one `view` write (§2.4, §3.1). A create is filled to the full shape; an update merges
@@ -141,6 +138,12 @@ export function validateViewWrite(mutation, current, by, deps) {
 	}
 	if (op === "update") {
 		if (fields.name === undefined && current?.name !== undefined) fields.name = current.name;
+		// A non-object match on an update is refused before the merge: spreading a string, an array, a number or
+		// null would keep the current match and silently drop the caller's write (the r1 review's M2).
+		const given = mutation.fields?.match;
+		if (given !== undefined && (given === null || typeof given !== "object" || Array.isArray(given))) {
+			throw new ViewError("BAD_VIEW", "match is a plain object with sources, listeners and networks", { field: "match" });
+		}
 		fields.match = { ...(current?.match ?? {}), ...(fields.match ?? {}) };
 	} else if (fields.match === undefined || (fields.match !== null && typeof fields.match === "object" && !Array.isArray(fields.match))) {
 		fields.match = { sources: [], listeners: [], networks: [], ...(fields.match ?? {}) };
@@ -158,6 +161,7 @@ export function validateViewWrite(mutation, current, by, deps) {
 	if (fields.order !== undefined && (typeof fields.order !== "number" || !Number.isInteger(fields.order) || fields.order < 0 || fields.order > ORDER_MAX)) {
 		throw new ViewError("BAD_ORDER", `order is an integer 0..${ORDER_MAX}, got ${JSON.stringify(fields.order)}`, { field: "order" });
 	}
+	if (fields.order === 0) fields.order = 0; // -0 is stored as 0
 	const match = fields.match ?? {};
 	if (match === null || typeof match !== "object" || Array.isArray(match)) {
 		throw new ViewError("BAD_VIEW", "match is a plain object with sources, listeners and networks", { field: "match" });
@@ -178,9 +182,11 @@ export function validateViewWrite(mutation, current, by, deps) {
 		sources = ["*"];
 	} else {
 		const canonical = rawSources.map((source) => (source === "*" ? "*" : parseCidr(source).canonical));
-		const zeros = canonical.filter((source) => source === "0.0.0.0/0" || source === "::/0");
-		if (zeros.length === 2 && canonical.length === 2) {
-			sources = ["*"]; // the two /0s together are the any-address token (§2.4)
+		// Exactly one 0.0.0.0/0 plus one ::/0 collapses to the token (§2.4). A doubled /0 of either family, or the
+		// v4 /0 beside the mapped ::ffff:0:0/96 (which canonicalizes to the v4 /0), is NOT the pair: it falls
+		// through to the duplicate check, because collapsing it would widen the view into the other family.
+		if (isZeroPair(canonical)) {
+			sources = ["*"];
 		} else {
 			sources = canonical;
 		}
@@ -220,7 +226,7 @@ export function validateViewWrite(mutation, current, by, deps) {
 		throw new ViewError("BLOCKING_NOT_YET", "blocking is slice 1 — it must be null for now", { field: "blocking" });
 	}
 	if (fields.description !== undefined && fields.description !== null) {
-		if (typeof fields.description !== "string" || fields.description.length > 500 || /[\u0000-\u0008\u000b-\u001f\u007f]/.test(fields.description)) {
+		if (typeof fields.description !== "string" || fields.description.length > 500 || CONTROL_CHARS.test(fields.description)) {
 			throw new ViewError("BAD_DESCRIPTION", "description is null, or at most 500 characters with no control character other than tab", { field: "description" });
 		}
 	}
@@ -233,11 +239,12 @@ export function validateViewWrite(mutation, current, by, deps) {
 		throw new ViewError("VIEW_LIMIT", `${VIEW_LIMIT} views already exist — remove one first`, { field: "name" });
 	}
 
-	// VR-20: the classifier entry budget across all live views, counting the written shape. An update replaces its
-	// own row's entries, so the current row's count comes off the total.
+	// VR-20: the classifier entry budget across all live views, counting the written shape (§4.3 — the one
+	// entryCount, imported from classifier.mjs). An update replaces its own row's entries, so the current row's
+	// count comes off the total.
 	const written = { name: inputName, order: fields.order ?? 0, match: { sources, listeners, networks: [] } };
-	const currentCount = op === "update" && current ? entryCountOf(current) : 0;
-	const total = live.reduce((sum, row) => sum + entryCountOf(row), 0) - currentCount + entryCountOf(written);
+	const currentCount = op === "update" && current ? entryCount(current) : 0;
+	const total = live.reduce((sum, row) => sum + entryCount(row), 0) - currentCount + entryCount(written);
 	if (total > ENTRY_LIMIT) {
 		throw new ViewError("TOO_MANY", `the classifier's entry budget is ${ENTRY_LIMIT} across all views — this write would take it to ${total}`, { field: "match" });
 	}
@@ -374,7 +381,8 @@ export function normalizeStored(row) {
 	if (match.networks.length > 0) {
 		throw new ViewError("NETWORKS_NOT_YET", "match.networks is slice 4 — it must be empty for now", { field: "match" });
 	}
-	const sources = isAnySources(match.sources) ? ["*"] : match.sources.map((source) => (source === "*" ? "*" : parseCidr(source).canonical));
+	let sources = isAnySources(match.sources) ? ["*"] : match.sources.map((source) => (source === "*" ? "*" : parseCidr(source).canonical));
+	if (!isAnySources(sources) && isZeroPair(sources)) sources = ["*"]; // the stored /0 pair is the token, like the write path
 	if (sources.includes("*") && sources.length > 1) {
 		throw new ViewError("BAD_SOURCES", `"*" is the only source when present`, { field: "match" });
 	}
@@ -394,7 +402,7 @@ export function normalizeStored(row) {
 	if (row.transfers !== undefined && row.transfers !== false) throw new ViewError("TRANSFERS_NOT_YET", "transfers is slice 1 — it must be false for now", { field: "transfers" });
 	if (row.blocking !== undefined && row.blocking !== null) throw new ViewError("BLOCKING_NOT_YET", "blocking is slice 1 — it must be null for now", { field: "blocking" });
 	if (row.description !== undefined && row.description !== null) {
-		if (typeof row.description !== "string" || row.description.length > 500 || /[\u0000-\u0008\u000b-\u001f\u007f]/.test(row.description)) {
+		if (typeof row.description !== "string" || row.description.length > 500 || CONTROL_CHARS.test(row.description)) {
 			throw new ViewError("BAD_DESCRIPTION", "description is null, or at most 500 characters with no control character other than tab", { field: "description" });
 		}
 	}
@@ -404,7 +412,7 @@ export function normalizeStored(row) {
 	return {
 		...row,
 		name: row.name,
-		order: row.order ?? 0,
+		order: (row.order ?? 0) === 0 ? 0 : row.order ?? 0, // -0 is stored as 0
 		match: { sources, listeners: [...match.listeners], networks: [] },
 		recursion: row.recursion,
 		internal: row.internal,
@@ -414,56 +422,4 @@ export function normalizeStored(row) {
 	};
 }
 
-/**
- * `entryCount(v)` (§4.3): `s × max(1, l)` — `s` is 2 for a `["*"]` list, else the source count (0 when empty); `l`
- * is the listener count. Exported for VR-20 and the build's budget.
- * @param {{ match?: { sources?: string[], listeners?: string[] } }} v
- * @returns {number}
- */
-export function entryCount(v) {
-	const sources = v?.match?.sources ?? [];
-	const s = sources.length === 1 && sources[0] === "*" ? 2 : sources.length;
-	const l = v?.match?.listeners?.length ?? 0;
-	return s * Math.max(1, l);
-}
 
-/** `entryCount` over a row that may predate normalization. */
-function entryCountOf(row) {
-	try {
-		return entryCount({ match: row?.match });
-	} catch {
-		return 0;
-	}
-}
-
-/**
- * Is the view public-recursive, `P(v)` (§3.5)? `recursion === true` and at least one of: not internal; the sources
- * include `*`, a /0 or BROAD; it is (or is about to become) the default; a BROAD source. BROAD is judged only when
- * the private table is non-empty.
- * @param {{ name?: string, recursion: boolean, internal: boolean, match?: { sources?: string[] } }} v
- * @param {{ defaultName: string|null, privateTable: object[], countsAsDefault?: boolean }} at
- * @returns {boolean}
- */
-export function isPublicRecursive(v, { defaultName, privateTable, countsAsDefault = false }) {
-	if (v.recursion !== true) return false;
-	const sources = v.match?.sources ?? [];
-	if (v.internal !== true) return true;
-	if (isAnySources(sources) || sources.includes("0.0.0.0/0") || sources.includes("::/0")) return true;
-	if (countsAsDefault || (defaultName !== null && v.name === defaultName)) return true;
-	return sources.some((source) => source !== "*" && isBroad(parseCidr(source), privateTable));
-}
-
-/**
- * The served value (§3.5): `effectiveRecursion = recursion && (publicRecursion || !P(v))`.
- * @param {object} v - the normalized row
- * @param {{ publicRecursion: boolean, defaultName: string|null, privateTable: object[] }} at
- * @returns {boolean}
- */
-export function effectiveRecursionOf(v, { publicRecursion, defaultName, privateTable }) {
-	if (v.recursion !== true) return false;
-	if (publicRecursion) return true;
-	return !isPublicRecursive(v, { defaultName, privateTable });
-}
-
-/** The contains() helper re-exported for check.mjs's INTERNAL_PUBLIC_RANGE `ANY` test. */
-export { contains };

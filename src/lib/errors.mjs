@@ -88,14 +88,3 @@ export class ViewError extends Error {
 		this.view = context?.view;
 	}
 }
-
-/**
- * Throw a {@link ViewError}. A small helper so the refusal paths stay one line.
- * @param {string} code
- * @param {string} message
- * @param {{ field?: string, view?: string, cause?: unknown }} [context]
- * @returns {never}
- */
-export function refuse(code, message, context) {
-	throw new ViewError(code, message, context);
-}

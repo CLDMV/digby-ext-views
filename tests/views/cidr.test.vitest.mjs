@@ -21,7 +21,7 @@
  */
 
 import { describe, expect, it } from "vitest";
-import { contains, formatIPv4, formatIPv6, key, MASK4, MASK6, parseCidr, parseClient, parsePrivateTable, PRIVATE_TABLE_LIMIT } from "../../src/lib/cidr.mjs";
+import { contains, formatIPv4, formatIPv6, isBroad, key, MASK4, MASK6, parseCidr, parseClient, parsePrivateTable, PRIVATE_TABLE_LIMIT } from "../../src/lib/cidr.mjs";
 
 /** The BAD_CIDR assertion helper: the code and (when given) the reason fragment of the message. */
 const badCidr = (call, fragment) => {
@@ -260,6 +260,48 @@ describe("the masks and the masked key", () => {
 		expect(key(a, 32)).toBe(0xc0000207);
 		const b = { family: 6, value: 0x20010db8000100000000000000000005n };
 		expect(key(b, 48)).toBe(0x20010db80001n << 80n);
+	});
+});
+
+describe("isBroad — the union of the private table (§3.5, the r1 review's should-fix 1)", () => {
+	const TABLE = parsePrivateTable(["192.0.2.0/24", "2001:db8:1::/48"]).table;
+
+	it("a source shorter than the family floor, inside one entry, is not BROAD", () => {
+		const wide = parsePrivateTable(["192.0.0.0/8"]).table;
+		expect(isBroad(parseCidr("192.0.0.0/16"), wide)).toBe(false);
+	});
+
+	it("a source shorter than the floor, outside the table, is BROAD", () => {
+		expect(isBroad(parseCidr("2001:db8:2::/47"), TABLE)).toBe(true);
+	});
+
+	it("a source covered by the UNION of two entries is not BROAD", () => {
+		const half = parsePrivateTable(["2001:db8::/33", "2001:db8:8000::/33"]).table;
+		expect(isBroad(parseCidr("2001:db8::/32"), half)).toBe(false);
+	});
+
+	it("a source that straddles the union is still BROAD — part of it lies outside", () => {
+		const halves = parsePrivateTable(["2001:db8::/33", "2001:db8:8000::/33"]).table;
+		expect(isBroad(parseCidr("2001:db8::/31"), halves)).toBe(true);
+	});
+
+	it("a source inside a hole in the union is BROAD even though a sibling entry is covered", () => {
+		const holed = parsePrivateTable(["2001:db8::/33", "2001:db8:8000::/34"]).table;
+		expect(isBroad(parseCidr("2001:db8:c000::/34"), holed)).toBe(true);
+	});
+
+	it("a source covered by two /25s inside it is not BROAD — partial overlaps count", () => {
+		const halves = parsePrivateTable(["192.0.2.0/25", "192.0.2.128/25"]).table;
+		expect(isBroad(parseCidr("192.0.2.0/24"), halves)).toBe(false);
+	});
+
+	it("an empty table judges nothing BROAD", () => {
+		expect(isBroad(parseCidr("2001:db8::/32"), [])).toBe(false);
+	});
+
+	it("a source at or past the family floor is never BROAD", () => {
+		expect(isBroad(parseCidr("192.0.2.0/24"), TABLE)).toBe(false);
+		expect(isBroad(parseCidr("2001:db8::/48"), TABLE)).toBe(false);
 	});
 });
 

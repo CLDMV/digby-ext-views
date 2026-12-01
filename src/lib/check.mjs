@@ -22,8 +22,9 @@
  */
 
 import { isBroad, parseCidr, parsePrivateTable } from "./cidr.mjs";
-import { effectiveRecursionOf, normalizeStored, ENTRY_LIMIT, VIEW_LIMIT } from "./rules.mjs";
+import { effectiveRecursionOf, ENTRY_LIMIT, VIEW_LIMIT } from "./limits.mjs";
 import { buildClassifier, entryCount } from "./classifier.mjs";
+import { normalizeStored } from "./rules.mjs";
 
 /**
  * Run the check over injected inputs.
@@ -43,7 +44,10 @@ export function checkViews({ rows, defaultRow, publicRecursion, privateRanges, r
 		try {
 			normalized.push(normalizeStored(row));
 		} catch (err) {
-			warnings.push({ code: "BAD_STORED_VIEW", id: row?.id, rule: err?.code ?? "BAD_VIEW" });
+			// catch-exempt: the stored-row skip (§9.3, exemption 3) — one stored row that fails its shape rules is
+			// skipped with a BAD_STORED_VIEW warning carrying the rule's code; only a write outside validate can
+			// store one, and the rest of the zone still compiles.
+			warnings.push({ code: "BAD_STORED_VIEW", id: row?.id, rule: err?.code ?? "BAD_VIEW", message: `the stored view fails rule ${err?.code ?? "BAD_VIEW"} and is skipped` });
 		}
 	}
 
@@ -52,7 +56,7 @@ export function checkViews({ rows, defaultRow, publicRecursion, privateRanges, r
 	if (defaultRow && typeof defaultRow.view === "string" && normalized.some((row) => row.name === defaultRow.view)) {
 		defaultName = defaultRow.view;
 	} else {
-		warnings.push({ code: "NO_DEFAULT" });
+		warnings.push({ code: "NO_DEFAULT", message: "no default view is set, or it names no live view — the fallback serves every client" });
 	}
 
 	// The limits: the default first, then by (order, name); keep 64; then drop from the end (never the default)
@@ -63,12 +67,12 @@ export function checkViews({ rows, defaultRow, publicRecursion, privateRanges, r
 		return (aDefault - bDefault) || ((a.order ?? 0) - (b.order ?? 0)) || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
 	});
 	const kept = ordered.slice(0, VIEW_LIMIT);
-	for (const dropped of ordered.slice(VIEW_LIMIT)) warnings.push({ code: "TOO_MANY", id: dropped.id });
+	for (const dropped of ordered.slice(VIEW_LIMIT)) warnings.push({ code: "TOO_MANY", id: dropped.id, message: "the row is outside the 64-view budget and is skipped" });
 	let total = kept.reduce((sum, row) => sum + entryCount(row), 0);
 	while (total > ENTRY_LIMIT && kept.length > 1) {
 		const dropped = kept.pop(); // never the default: it sorts first
 		total -= entryCount(dropped);
-		warnings.push({ code: "TOO_MANY", id: dropped.id });
+		warnings.push({ code: "TOO_MANY", id: dropped.id, message: "the row is outside the 65,536-entry budget and is skipped" });
 	}
 
 	// Effective recursion per view (§3.5), with RECURSION_SUPPRESSED for each suppressed view (§6.4 step 6).
@@ -77,33 +81,33 @@ export function checkViews({ rows, defaultRow, publicRecursion, privateRanges, r
 		const value = effectiveRecursionOf(row, { publicRecursion: publicRecursion === true, defaultName, privateTable });
 		effective.set(row.name, value);
 		if (row.recursion === true && value === false) {
-			warnings.push({ code: "RECURSION_SUPPRESSED", view: row.name });
+			warnings.push({ code: "RECURSION_SUPPRESSED", view: row.name, message: "recursion is stored on but the switch suppresses it — the view serves no recursion" });
 		}
 	}
 
 	// No surviving rows: the fallback serves everything (§6.4 step 7).
-	if (kept.length === 0) warnings.push({ code: "NO_VIEWS" });
+	if (kept.length === 0) warnings.push({ code: "NO_VIEWS", message: "no views are stored — the fallback serves every client" });
 
 	// The build's own warnings (§4.8), computed with the same steps as the pass.
 	const built = buildClassifier({ views: kept.map((row) => ({ ...row, effectiveRecursion: effective.get(row.name) })), defaultName, privateTable });
 	warnings.push(...built.warnings);
 
 	// The operation-grade reports (§9.2).
-	if (publicRecursion === true) warnings.push({ code: "PUBLIC_RESOLVER_ENABLED" });
+	if (publicRecursion === true) warnings.push({ code: "PUBLIC_RESOLVER_ENABLED", message: "the public-recursion switch is on — views serve recursion to non-LAN clients" });
 	for (const row of kept) {
 		const effectiveRecursion = effective.get(row.name) === true;
 		const sources = row.match?.sources ?? [];
 		const any = sources.includes("*") || sources.includes("0.0.0.0/0") || sources.includes("::/0");
 		const isDefault = row.name === defaultName;
 		if (effectiveRecursion && (isDefault || any)) {
-			warnings.push({ code: "OPEN_RESOLVER", view: row.name });
+			warnings.push({ code: "OPEN_RESOLVER", view: row.name, message: "the view serves recursion to every client it matches" });
 		}
 		if (row.internal === true) {
 			if (any || isDefault) {
-				warnings.push({ code: "INTERNAL_PUBLIC_RANGE", view: row.name, reason: "ANY" });
+				warnings.push({ code: "INTERNAL_PUBLIC_RANGE", view: row.name, reason: "ANY", message: "every client in this view gets private answers and private zones" });
 			} else {
 				const broad = sources.some((source) => isBroad(parseCidr(source), privateTable));
-				if (broad) warnings.push({ code: "INTERNAL_PUBLIC_RANGE", view: row.name, reason: "BROAD" });
+				if (broad) warnings.push({ code: "INTERNAL_PUBLIC_RANGE", view: row.name, reason: "BROAD", message: "every client in this view gets private answers and private zones" });
 			}
 		}
 	}
@@ -114,13 +118,13 @@ export function checkViews({ rows, defaultRow, publicRecursion, privateRanges, r
 		if (!entry || typeof entry.view !== "string") continue;
 		const live = kept.some((row) => row.name === entry.view);
 		for (const zone of entry.zones ?? []) {
-			if (!live) warnings.push({ code: "DANGLING_ZONE_VIEW", view: entry.view, zone });
+			if (!live) warnings.push({ code: "DANGLING_ZONE_VIEW", view: entry.view, zone, message: `a zone references view "${entry.view}", which is not stored` });
 		}
 		for (const zone of entry.forwards ?? []) {
 			if (!live) {
-				warnings.push({ code: "DANGLING_ZONE_VIEW", view: entry.view, zone });
+				warnings.push({ code: "DANGLING_ZONE_VIEW", view: entry.view, zone, message: `a zone references view "${entry.view}", which is not stored` });
 			} else if (effective.get(entry.view) !== true) {
-				warnings.push({ code: "FORWARD_VIEW_NO_RECURSION", view: entry.view, zone });
+				warnings.push({ code: "FORWARD_VIEW_NO_RECURSION", view: entry.view, zone, message: `zone "${zone}" forwards for view "${entry.view}", but the view has recursion off, so it never will` });
 			}
 		}
 	}

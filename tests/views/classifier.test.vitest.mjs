@@ -124,9 +124,9 @@ describe("§4.9: the worked example, line by line", () => {
 
 	it("the build's warnings under this fixture: lan-old shadowed and unreachable, draft unreachable, nothing else", () => {
 		const { warnings } = built();
-		expect(warnings).toContainEqual({ code: "SHADOWED_SOURCE", view: "lan-old", source: "192.0.2.0/24", winner: "lan" });
-		expect(warnings).toContainEqual({ code: "UNREACHABLE_VIEW", view: "lan-old", reason: "ALL_SHADOWED" });
-		expect(warnings).toContainEqual({ code: "UNREACHABLE_VIEW", view: "draft", reason: "NO_SOURCES" });
+		expect(warnings).toContainEqual(expect.objectContaining({ code: "SHADOWED_SOURCE", view: "lan-old", source: "192.0.2.0/24", winner: "lan" }));
+		expect(warnings).toContainEqual(expect.objectContaining({ code: "UNREACHABLE_VIEW", view: "lan-old", reason: "ALL_SHADOWED" }));
+		expect(warnings).toContainEqual(expect.objectContaining({ code: "UNREACHABLE_VIEW", view: "draft", reason: "NO_SOURCES" }));
 		expect(warnings).toHaveLength(3);
 	});
 
@@ -292,8 +292,17 @@ describe("freezing and identity", () => {
 		expect(c("192.0.2.7", "udp-lan")).toBe(first);
 	});
 
-	it("the built object is frozen", () => {
-		expect(Object.isFrozen(built())).toBe(true);
+	it("the built object and its warnings are frozen", () => {
+		const out = built();
+		expect(Object.isFrozen(out)).toBe(true);
+		expect(Object.isFrozen(out.warnings)).toBe(true);
+	});
+
+	it("two * views tying emit ONE SHADOWED_SOURCE, not one per family cell (r1 nit)", () => {
+		const views = [view("any", 10, ["*"]), view("any-old", 20, ["*"])];
+		const out = buildClassifier({ views, defaultName: null, privateTable: [] });
+		const duplicates = out.warnings.filter((w) => w.code === "SHADOWED_SOURCE" && w.view === "any-old");
+		expect(duplicates).toHaveLength(1);
 	});
 
 	it("a private and a public client get the two different slots", () => {

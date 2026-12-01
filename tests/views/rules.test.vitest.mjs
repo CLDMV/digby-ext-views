@@ -22,7 +22,7 @@
  */
 
 import { describe, expect, it } from "vitest";
-import { validateDefaultWrite, validateViewWrite } from "../../src/lib/rules.mjs";
+import { toAnswer, validateDefaultWrite, validateViewWrite } from "../../src/lib/rules.mjs";
 
 /** A stored `view` row, normalized shape. */
 const row = (over = {}) => ({
@@ -246,6 +246,14 @@ describe("VR-17: description is null or a clean string of at most 500", () => {
 		refused(() => validateViewWrite({ op: "create", fields: { name: "lan", description: "a\u0001b" } }, null, null, deps()), "BAD_DESCRIPTION", "description");
 	});
 
+	it("a newline is refused — it is a control character (M3)", () => {
+		refused(() => validateViewWrite({ op: "create", fields: { name: "lan", description: "a\nb" } }, null, null, deps()), "BAD_DESCRIPTION", "description");
+	});
+
+	it("a C1 control (U+0085) is refused (M3)", () => {
+		refused(() => validateViewWrite({ op: "create", fields: { name: "lan", description: "a\u0085b" } }, null, null, deps()), "BAD_DESCRIPTION", "description");
+	});
+
 	it("500 characters with tabs are accepted", () => {
 		expect(validateViewWrite({ op: "create", fields: { name: "lan", description: "a\t".repeat(250) } }, null, null, deps()).description).toBe("a\t".repeat(250));
 	});
@@ -336,6 +344,17 @@ describe("VR-21: the public-recursion switch off refuses widening writes (§3.5)
 		expect(out.match.sources).toEqual(["192.0.2.10/32", "2001:db8:2::/47"]);
 	});
 
+	it("turning recursion on for the internal default view is refused (M5)", () => {
+		const current = row({ name: "lan", recursion: false, internal: true, sources: ["192.0.2.0/24"] });
+		refused(() => validateViewWrite({ op: "update", id: current.id, fields: { recursion: true } }, current, null, deps({ rows: [current], defaultRow: { key: "default", view: "lan" } })), "PUBLIC_RECURSION_OFF", "recursion");
+	});
+
+	it("turning recursion on for an internal private non-default view is accepted (M5)", () => {
+		const current = row({ name: "web", recursion: false, internal: true, sources: ["192.0.2.0/24"] });
+		const out = validateViewWrite({ op: "update", id: current.id, fields: { recursion: true } }, current, null, deps({ rows: [current] }));
+		expect(out.recursion).toBe(true);
+	});
+
 	it("the same five writes are accepted with the switch on", () => {
 		const current = row({ name: "lan", recursion: true, internal: true, sources: ["192.0.2.10/32"] });
 		const on = deps({ publicRecursion: true, rows: [current] });
@@ -377,6 +396,39 @@ describe("VR-23: a referenced view cannot be deleted by a plain delete", () => {
 	});
 });
 
+describe("toAnswer (§15.3)", () => {
+	it("a ViewError becomes an ActionAnswer with the code and the field", () => {
+		let thrown = null;
+		try {
+			validateViewWrite({ op: "create", fields: { name: "lan", match: "x" } }, null, null, deps());
+		} catch (err) {
+			thrown = err;
+		}
+		expect(thrown?.name).toBe("ViewError");
+		const answered = toAnswer(thrown);
+		expect(answered.name).toBe("ActionAnswer");
+		expect(answered.code).toBe("BAD_VIEW");
+		expect(answered.field).toBe("match");
+		expect(answered.answer).toBe(true);
+	});
+
+	it("the answer carries the ViewError's own field", () => {
+		let thrown = null;
+		try {
+			validateViewWrite({ op: "create", fields: { name: "lan", order: 1.5 } }, null, null, deps());
+		} catch (err) {
+			thrown = err;
+		}
+		expect(thrown.field).toBe("order");
+		expect(toAnswer(thrown).field).toBe("order");
+	});
+
+	it("a plain Error passes through unchanged", () => {
+		const plain = new Error("a code fault");
+		expect(toAnswer(plain)).toBe(plain);
+	});
+});
+
 describe("the §2.4 normalization", () => {
 	it("a create is filled to the full shape: order = max + 10, recursion false, internal false, the rest of the defaults", () => {
 		const rows = [row({ name: "a", order: 30 }), row({ name: "b", order: 20 })];
@@ -388,6 +440,13 @@ describe("the §2.4 normalization", () => {
 		expect(validateViewWrite({ op: "create", fields: { name: "c" } }, null, null, deps()).order).toBe(10);
 		const rows = [row({ name: "a", order: 999_995 })];
 		expect(validateViewWrite({ op: "create", fields: { name: "c" } }, null, null, deps({ rows })).order).toBe(1_000_000);
+	});
+
+	it("a non-object match on an update is refused BAD_VIEW before the merge (M2)", () => {
+		const current = row({ name: "lan", sources: ["192.0.2.0/24"] });
+		for (const bad of ["192.0.2.0/24", ["192.0.2.0/24"], null, 5]) {
+			refused(() => validateViewWrite({ op: "update", id: current.id, fields: { match: bad } }, current, null, deps({ rows: [current] })), "BAD_VIEW", "match");
+		}
 	});
 
 	it("an update merges match key by key and writes it whole", () => {
@@ -415,6 +474,18 @@ describe("the §2.4 normalization", () => {
 	it("the /0s in either order normalize to *", () => {
 		const out = validateViewWrite({ op: "create", fields: { name: "lan", match: { sources: ["::/0", "0.0.0.0/0"], listeners: [], networks: [] } } }, null, null, deps());
 		expect(out.match.sources).toEqual(["*"]);
+	});
+
+	it("a doubled ::/0 is NOT the pair — it is a duplicate (M1)", () => {
+		refused(() => validateViewWrite({ op: "create", fields: { name: "lan", match: { sources: ["::/0", "::/0"], listeners: [], networks: [] } } }, null, null, deps()), "DUPLICATE_SOURCE", "match");
+	});
+
+	it("a doubled 0.0.0.0/0 is NOT the pair — it is a duplicate (M1)", () => {
+		refused(() => validateViewWrite({ op: "create", fields: { name: "lan", match: { sources: ["0.0.0.0/0", "0.0.0.0/0"], listeners: [], networks: [] } } }, null, null, deps()), "DUPLICATE_SOURCE", "match");
+	});
+
+	it("the v4 /0 beside the mapped ::ffff:0:0/96 (which canonicalizes to the v4 /0) is NOT the pair (M1)", () => {
+		refused(() => validateViewWrite({ op: "create", fields: { name: "lan", match: { sources: ["0.0.0.0/0", "::ffff:0:0/96"], listeners: [], networks: [] } } }, null, null, deps()), "DUPLICATE_SOURCE", "match");
 	});
 
 	it("an empty sources list is accepted — it is warned UNREACHABLE_VIEW later, never refused", () => {
