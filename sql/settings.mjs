@@ -20,14 +20,27 @@
  */
 
 export const settings = {
-	// Example — replace with your own settings.
-	//
-	// theme: {
-	// 	type: "enum",
-	// 	values: ["light", "dark", "auto"],
-	// 	default: "auto",
-	// 	label:       { i18nKey: "views.settings.theme.label" },
-	// 	description: { i18nKey: "views.settings.theme.description" },
-	// 	category: "appearance"
-	// }
+	// The private-range table (CLDMV/digby#15 §7.1): the app pins the one table (its own private-ranges.json) as
+	// this setting's default with userControllable: false — the compile pass and `check` read it at every run.
+	// `access: "readable"` because any caller may read it and only this extension writes it (and it never does):
+	// without it, an outside caller could store a value that beats the app's pinned default and make every
+	// address private. No settings-page control — the app pins it (§13); the shape is validated by the parser
+	// (§4.5), capped at 256 entries.
+	privateRanges: {
+		type: "json",
+		default: [],
+		access: "readable",
+		label: { i18nKey: "views.settings.privateRanges.label" },
+		description: { i18nKey: "views.settings.privateRanges.description" }
+	},
+	// The public-recursion switch (§7.1): an administrator switch on views' settings page. The digby app pins
+	// nothing for it, so it stays false — no non-LAN client gets recursion by accident (§3.5).
+	publicRecursion: {
+		type: "boolean",
+		default: false,
+		access: "readable",
+		label: { i18nKey: "views.settings.publicRecursion.label" },
+		description: { i18nKey: "views.settings.publicRecursion.description" },
+		category: "security"
+	}
 };

@@ -322,10 +322,8 @@ export function parsePrivateTable(value) {
 		let parsed;
 		try {
 			parsed = parseCidr(value[i]);
+		// catch-exempt: the private-range entry skip (§9.3, exemption 4) — a table entry the parser refuses is skipped with a BAD_PRIVATE_RANGE warning and the rest of the table parses.
 		} catch (err) {
-			// catch-exempt: the private-range entry skip (§9.3, exemption 4) — one table entry the parser refuses is
-			// skipped with a BAD_PRIVATE_RANGE PARSE warning naming the index; operator and app data the build must
-			// not fault on. Everything else in this module refuses outright.
 			warnings.push({ code: "BAD_PRIVATE_RANGE", reason: "PARSE", index: i, message: `privateRanges[${i}] (${JSON.stringify(value[i])}) is not a CIDR — skipped` });
 			continue;
 		}

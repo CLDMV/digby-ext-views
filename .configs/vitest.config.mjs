@@ -21,9 +21,13 @@ export default defineConfig({
 		testTimeout: 30000,
 		reporters: ["dot"],
 		coverage: {
-			provider: "v8",
+			// zones' shared coverage provider block (CLDMV/digby#15 §20.1): the v8 provider with slothlet's instance
+			// query kept out of the coverage keys — the code that ran stays the map's source, so a leaf that imports
+			// other files keeps its real per-line counts (see rummage docs/testing.md, "Coverage of composed leaves").
+			provider: "custom",
+			customProviderModule: fileURLToPath(import.meta.resolve("@cldmv/rummage/testing/coverage-provider")),
 			include: ["src/**"],
-			exclude: ["**/*.json"],
+			exclude: ["**/*.json", "**/.gitkeep"],
 			reporter: ["text", "html", "json-summary", "json"]
 		}
 	}

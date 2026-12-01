@@ -1,6 +1,15 @@
 /**
  *	@Project: @cldmv/digby-ext-views
  *	@Filename: /rummage.manifest.mjs
+ *	@Date: 2026-12-01T00:00:00-08:00
+ *	@Author: Nate Corcoran <CLDMV>
+ *	@Email: <Shinrai@users.noreply.github.com>
+ *	-----
+ *	@Last modified by: Nate Corcoran <CLDMV> (Shinrai@users.noreply.github.com)
+ *	@Last modified time: 2026-12-01T00:00:00-08:00
+ *	-----
+ *	@Copyright: Copyright (c) 2013-2026 Catalyzed Motivation Inc. All rights reserved.
+ *
  */
 
 /*
@@ -31,5 +40,18 @@
 
 export default {
 	protocol: { version: "1.0" },
-	i18n: { prefix: "views" }
+	i18n: { prefix: "views" },
+	// The push target (§8.2): `self.server.snapshot.set` must exist at activate. The server does not list views,
+	// which avoids a cycle — the push direction is one-way.
+	requires: ["@cldmv/digby-ext-server"],
+	// The record types (§2.3). Scope `org` matches zones. `unique` sits on `name` itself, because names are
+	// canonical by construction (lowercase only, never folded); the default singleton's `unique` sits on its
+	// constant `key` (§2.2 — exactly one live row by construction).
+	records: {
+		view: { scope: "org", title: "{name}", unique: ["name"] },
+		"view-default": { scope: "org", title: "default view", unique: ["key"] }
+	},
+	// The record writes announce content-free on the framework bus (§6.1 step 6); the ext-host bus carries them to
+	// this listener. The own-settings event needs no entry here (§8.2 — a package's own settings event is allowed).
+	subscribes: ["data:changed"]
 };

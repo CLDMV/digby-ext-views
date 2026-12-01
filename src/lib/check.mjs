@@ -42,10 +42,8 @@ export function checkViews({ rows, defaultRow, publicRecursion, privateRanges, r
 	for (const row of Array.isArray(rows) ? rows : []) {
 		try {
 			normalized.push(normalizeStored(row));
+		// catch-exempt: the stored-row skip (§9.3, exemption 3) — a stored row that fails its shape rules is skipped with a BAD_STORED_VIEW warning and the rest of the views still compile.
 		} catch (err) {
-			// catch-exempt: the stored-row skip (§9.3, exemption 3) — one stored row that fails its shape rules is
-			// skipped with a BAD_STORED_VIEW warning carrying the rule's code; only a write outside validate can
-			// store one, and the rest of the views still compile.
 			warnings.push({ code: "BAD_STORED_VIEW", id: row?.id, rule: err?.code ?? "BAD_VIEW", message: `the stored view fails rule ${err?.code ?? "BAD_VIEW"} and is skipped` });
 		}
 	}
