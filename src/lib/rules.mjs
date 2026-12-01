@@ -1,0 +1,356 @@
+/**
+ *	@Project: @cldmv/digby-ext-views
+ *	@Filename: /src/lib/rules.mjs
+ *	@Date: 2026-12-01T00:00:00-08:00
+ *	@Author: Nate Corcoran <CLDMV>
+ *	@Email: <Shinrai@users.noreply.github.com>
+ *	-----
+ *	@Last modified by: Nate Corcoran <CLDMV> (Shinrai@users.noreply.github.com)
+ *	@Last modified time: 2026-12-01T00:00:00-08:00
+ *	-----
+ *	@Copyright: Copyright (c) 2013-2026 Catalyzed Motivation Inc. All rights reserved.
+ *
+ */
+
+/**
+ * @fileoverview The view and view-default write rules (CLDMV/digby#15 §2.4, §3), pure over injected dependencies:
+ * the live rows, the `view-default` row, the `publicRecursion` switch, the raw `privateRanges` value and the zones
+ * references — the validate leaves (V4) read them and hand them in, so the unit tests inject them with no host.
+ * Every refusal is a `ViewError`; the leaves convert it with {@link toAnswer}. This module imports
+ * `@cldmv/rummage/answer`, so the UI imports `names.mjs` and `cidr.mjs` instead (§2.5).
+ */
+
+import { answer } from "@cldmv/rummage/answer";
+import { ViewError } from "./errors.mjs";
+import { isBroad, parseCidr, parsePrivateTable } from "./cidr.mjs";
+import { isViewName, RESERVED_VIEW_NAME } from "./names.mjs";
+import { CONTROL_CHARS, effectiveRecursionOf, ENTRY_LIMIT, isAnySources, isPublicRecursive, isZeroPair, LISTENER_LIMIT, normalizeStored, ORDER_MAX, SOURCE_LIMIT, VIEW_LIMIT } from "./limits.mjs";
+import { entryCount } from "./classifier.mjs";
+
+// normalizeStored is the stored-row shape check the pass and check share (§6.4 step 3, §9.2): it lives in the
+// host-free limits.mjs (with the predicates), and this re-export keeps the one import path the V4 files cite.
+export { effectiveRecursionOf, isPublicRecursive, normalizeStored };
+
+/** The shape fields a write may carry; everything else is dropped (§2.4). */
+const SHAPE_FIELDS = ["name", "order", "match", "recursion", "internal", "transfers", "blocking", "description"];
+
+/** The default answer field per code, when the ViewError carries none of its own (§15.1). */
+const FIELD = {
+	BAD_NAME: "name",
+	RESERVED_NAME: "name",
+	NAME_IMMUTABLE: "name",
+	NAME_TAKEN: "name",
+	VIEW_LIMIT: "name",
+	DEFAULT_DELETE: "name",
+	VIEW_IN_USE: "name",
+	BAD_ORDER: "order",
+	BAD_VIEW: "match",
+	BAD_CIDR: "match",
+	BAD_SOURCES: "match",
+	DUPLICATE_SOURCE: "match",
+	BAD_LISTENER: "match",
+	NETWORKS_NOT_YET: "match",
+	TOO_MANY: "match",
+	BAD_RECURSION: "recursion",
+	BAD_INTERNAL: "internal",
+	TRANSFERS_NOT_YET: "transfers",
+	BLOCKING_NOT_YET: "blocking",
+	BAD_DESCRIPTION: "description",
+	PUBLIC_RECURSION_OFF: "recursion",
+	BAD_DEFAULT: "view",
+	DEFAULT_EXISTS: "key",
+	VIEW_NOT_FOUND: "view"
+};
+
+/**
+ * Map a `ViewError` refusal to an answer, and return anything else unchanged (§15.3): a plain Error inside a
+ * record write is a code fault the journal parks, and a refusal must go back to the caller.
+ * @param {unknown} err
+ * @returns {unknown} the answer error to throw, or `err` as it is
+ */
+export function toAnswer(err) {
+	if (!(err instanceof ViewError)) return err;
+	const field = err.field ?? FIELD[err.code];
+	return answer(err.code, err.message, field ? { field } : {});
+}
+
+/** The default `order`: the highest stored order + 10 (10 when there are none), capped (§2.4). */
+function nextOrder(rows) {
+	const highest = rows.reduce((max, row) => (typeof row?.order === "number" && Number.isInteger(row.order) && row.order > max ? row.order : max), 0);
+	return Math.min(highest + 10, ORDER_MAX);
+}
+
+/**
+ * Normalize and rule-check one `view` write (§2.4, §3.1). A create is filled to the full shape; an update merges
+ * `match` key by key; every VR rule runs after normalization. `by` is never consulted — views has no server-written
+ * fields (§2.4).
+ * @param {{ op: "create"|"update"|"delete", fields?: object, id?: string }} mutation
+ * @param {object|null} current - the stored row for an update or a delete
+ * @param {unknown} by - the writer's module identity; ignored
+ * @param {{ rows: object[], defaultRow: object|null, publicRecursion: boolean, privateRanges: unknown, references: Set<string>|number|null }} deps
+ *   the reads the validate leaf made: the live rows, the singleton, the switch, the raw private-range value, and
+ *   `|zones ∪ forwards|` for the view on a delete (null when zones is not composed)
+ * @returns {object|null} the normalized fields to write, or null for a delete
+ * @throws {ViewError} the first rule the write breaks
+ */
+export function validateViewWrite(mutation, current, by, deps) {
+	const { rows, defaultRow, publicRecursion, privateRanges } = deps ?? {};
+	const op = mutation?.op;
+	if (op === "delete") {
+		validateDelete(mutation, current, deps);
+		return null;
+	}
+	if (op !== "create" && op !== "update") {
+		throw new ViewError("BAD_VIEW", `op is "create", "update" or "delete", got ${JSON.stringify(op)}`, { field: "op" });
+	}
+	const live = Array.isArray(rows) ? rows : [];
+	const privateTable = parsePrivateTable(privateRanges).table;
+
+	// The name rules run on the write's own name first: a create needs one (VR-1), the grammar admits only the
+	// canonical spelling and uppercase is refused, not folded (VR-2), `all` is zones' key (VR-3), an update
+	// cannot change it (VR-4), and no other live view holds it (VR-5).
+	if (op === "create") {
+		const name = mutation.fields?.name;
+		if (typeof name !== "string" || name.length === 0) {
+			throw new ViewError("BAD_NAME", "a create needs a name", { field: "name" });
+		}
+	}
+	const inputName = op === "update" ? (mutation.fields?.name ?? current?.name) : mutation.fields?.name;
+	if (op === "update" && mutation.fields?.name !== undefined && mutation.fields.name !== current?.name) {
+		throw new ViewError("NAME_IMMUTABLE", `a view's name cannot change — create "${mutation.fields.name}" and remove "${current?.name}" instead`, { field: "name" });
+	}
+	if (!isViewName(inputName)) {
+		throw new ViewError("BAD_NAME", `a view name is 1-32 characters, a lowercase letter first, no trailing hyphen — got ${JSON.stringify(inputName)}`, { field: "name" });
+	}
+	if (inputName === RESERVED_VIEW_NAME) {
+		throw new ViewError("RESERVED_NAME", `"all" is reserved — it is zones' all-variants key`, { field: "name" });
+	}
+	if (op === "create" && live.some((row) => row?.name === inputName)) {
+		throw new ViewError("NAME_TAKEN", `a view named "${inputName}" already exists`, { field: "name" });
+	}
+
+	// The shape: only the known fields survive (§2.4). A create is filled to the full shape; an update merges
+	// `match` key by key and writes it whole.
+	const fields = {};
+	for (const key of SHAPE_FIELDS) {
+		if (mutation.fields && mutation.fields[key] !== undefined) fields[key] = mutation.fields[key];
+	}
+	if (op === "update") {
+		if (fields.name === undefined && current?.name !== undefined) fields.name = current.name;
+		// A non-object match on an update is refused before the merge: spreading a string, an array, a number or
+		// null would keep the current match and silently drop the caller's write (the r1 review's M2).
+		const given = mutation.fields?.match;
+		if (given !== undefined && (given === null || typeof given !== "object" || Array.isArray(given))) {
+			throw new ViewError("BAD_VIEW", "match is a plain object with sources, listeners and networks", { field: "match" });
+		}
+		fields.match = { ...(current?.match ?? {}), ...(fields.match ?? {}) };
+	} else if (fields.match === undefined || (fields.match !== null && typeof fields.match === "object" && !Array.isArray(fields.match))) {
+		fields.match = { sources: [], listeners: [], networks: [], ...(fields.match ?? {}) };
+	} // a non-object match is left as it is: VR-7 refuses it below
+	if (op === "create") {
+		if (fields.order === undefined) fields.order = nextOrder(live);
+		if (fields.recursion === undefined) fields.recursion = false; // an accidental open resolver is the worse failure
+		if (fields.internal === undefined) fields.internal = false;
+		if (fields.transfers === undefined) fields.transfers = false;
+		if (fields.blocking === undefined) fields.blocking = null;
+		if (fields.description === undefined) fields.description = null;
+	}
+
+	// VR-6 .. VR-18 on the merged shape.
+	if (fields.order !== undefined && (typeof fields.order !== "number" || !Number.isInteger(fields.order) || fields.order < 0 || fields.order > ORDER_MAX)) {
+		throw new ViewError("BAD_ORDER", `order is an integer 0..${ORDER_MAX}, got ${JSON.stringify(fields.order)}`, { field: "order" });
+	}
+	if (fields.order === 0) fields.order = 0; // -0 is stored as 0
+	const match = fields.match ?? {};
+	if (match === null || typeof match !== "object" || Array.isArray(match)) {
+		throw new ViewError("BAD_VIEW", "match is a plain object with sources, listeners and networks", { field: "match" });
+	}
+	for (const key of ["sources", "listeners", "networks"]) {
+		if (!Array.isArray(match[key])) {
+			throw new ViewError("BAD_VIEW", `match.${key} is an array`, { field: "match" });
+		}
+	}
+	if (match.networks.length > 0) {
+		throw new ViewError("NETWORKS_NOT_YET", "match.networks is slice 4 — it must be empty for now", { field: "match" });
+	}
+	// The sources: "*" as written; everything else canonicalized; the both-/0s pair collapses to the token; the
+	// duplicate check runs after canonicalization.
+	const rawSources = match.sources;
+	let sources;
+	if (isAnySources(rawSources)) {
+		sources = ["*"];
+	} else {
+		const canonical = rawSources.map((source) => (source === "*" ? "*" : parseCidr(source).canonical));
+		// Exactly one 0.0.0.0/0 plus one ::/0 collapses to the token (§2.4). A doubled /0 of either family, or the
+		// v4 /0 beside the mapped ::ffff:0:0/96 (which canonicalizes to the v4 /0), is NOT the pair: it falls
+		// through to the duplicate check, because collapsing it would widen the view into the other family.
+		if (isZeroPair(canonical)) {
+			sources = ["*"];
+		} else {
+			sources = canonical;
+		}
+	}
+	for (const source of sources) {
+		if (source !== "*") parseCidr(source); // VR-8 on the canonical text (it parses by construction; a stored one may not)
+	}
+	if (sources.includes("*") && sources.length > 1) {
+		throw new ViewError("BAD_SOURCES", `"*" is the only source when present — it stands for both /0s`, { field: "match" });
+	}
+	const seen = new Set();
+	for (const source of sources) {
+		if (seen.has(source)) {
+			throw new ViewError("DUPLICATE_SOURCE", `${source} appears twice in one view`, { field: "match" });
+		}
+		seen.add(source);
+	}
+	const listeners = match.listeners;
+	for (const listener of listeners) {
+		if (!isViewName(listener)) {
+			throw new ViewError("BAD_LISTENER", `a listener is a name per the view-name grammar — got ${JSON.stringify(listener)}`, { field: "match" });
+		}
+	}
+	if (new Set(listeners).size !== listeners.length) {
+		throw new ViewError("BAD_LISTENER", "a listener appears twice in one view", { field: "match" });
+	}
+	if (fields.recursion !== undefined && typeof fields.recursion !== "boolean") {
+		throw new ViewError("BAD_RECURSION", `recursion is a boolean, got ${JSON.stringify(fields.recursion)}`, { field: "recursion" });
+	}
+	if (fields.internal !== undefined && typeof fields.internal !== "boolean") {
+		throw new ViewError("BAD_INTERNAL", `internal is a boolean, got ${JSON.stringify(fields.internal)}`, { field: "internal" });
+	}
+	if (fields.transfers !== undefined && fields.transfers !== false) {
+		throw new ViewError("TRANSFERS_NOT_YET", "transfers is slice 1 — it must be false for now", { field: "transfers" });
+	}
+	if (fields.blocking !== undefined && fields.blocking !== null) {
+		throw new ViewError("BLOCKING_NOT_YET", "blocking is slice 1 — it must be null for now", { field: "blocking" });
+	}
+	if (fields.description !== undefined && fields.description !== null) {
+		if (typeof fields.description !== "string" || fields.description.length > 500 || CONTROL_CHARS.test(fields.description)) {
+			throw new ViewError("BAD_DESCRIPTION", "description is null, or at most 500 characters with no control character other than tab", { field: "description" });
+		}
+	}
+	if (sources.length > SOURCE_LIMIT || listeners.length > LISTENER_LIMIT) {
+		throw new ViewError("TOO_MANY", `at most ${SOURCE_LIMIT} sources and ${LISTENER_LIMIT} listeners per view`, { field: "match" });
+	}
+
+	// VR-19: a create when 64 live views exist.
+	if (op === "create" && live.length >= VIEW_LIMIT) {
+		throw new ViewError("VIEW_LIMIT", `${VIEW_LIMIT} views already exist — remove one first`, { field: "name" });
+	}
+
+	// VR-20: the classifier entry budget across all live views, counting the written shape (§4.3 — the one
+	// entryCount, imported from classifier.mjs). An update replaces its own row's entries, so the current row's
+	// count comes off the total.
+	const written = { name: inputName, order: fields.order ?? 0, match: { sources, listeners, networks: [] } };
+	const currentCount = op === "update" && current ? entryCount(current) : 0;
+	const total = live.reduce((sum, row) => sum + entryCount(row), 0) - currentCount + entryCount(written);
+	if (total > ENTRY_LIMIT) {
+		throw new ViewError("TOO_MANY", `the classifier's entry budget is ${ENTRY_LIMIT} across all views — this write would take it to ${total}`, { field: "match" });
+	}
+
+	// VR-21: with the switch off, a WIDENING write that leaves the view public-recursive is refused (§3.5): a
+	// create, recursion false→true, internal true→false, or adding a source that is `*`, a /0 or BROAD and was not
+	// already in the list. Any other write to a view P already holds for is allowed — a reorder, a description
+	// edit, removing sources, listener edits.
+	if (publicRecursion !== true) {
+		const after = { name: inputName, recursion: fields.recursion ?? current?.recursion ?? false, internal: fields.internal ?? current?.internal ?? false, match: { sources, listeners } };
+		if (isPublicRecursive(after, { defaultName: defaultRow?.view ?? null, privateTable })) {
+			let why = null;
+			if (op === "create") {
+				why = "a new public-recursive view would hand recursion to non-LAN clients";
+			} else if (after.recursion === true && current?.recursion !== true) {
+				why = "turning recursion on for a public-recursive view is refused";
+			} else if (after.internal === false && current?.internal === true) {
+				why = "clearing internal on a public-recursive view is refused";
+			} else {
+				for (const source of sources) {
+					const wasThere = isAnySources(current?.match?.sources ?? []) || (current?.match?.sources ?? []).includes(source);
+					const wide = source === "*" || source === "0.0.0.0/0" || source === "::/0" || isBroad(parseCidr(source), privateTable);
+					if (wide && !wasThere) {
+						why = `adding ${source} makes the view public-recursive`;
+						break;
+					}
+				}
+			}
+			if (why !== null) {
+				throw new ViewError("PUBLIC_RECURSION_OFF", `publicRecursion is off: ${why}`, { field: "recursion" });
+			}
+		}
+	}
+
+	// The written shape carries exactly the canonical form.
+	const out = {};
+	for (const key of SHAPE_FIELDS) {
+		if (fields[key] !== undefined) out[key] = fields[key];
+	}
+	out.match = { sources, listeners, networks: [] };
+	return out;
+}
+
+/**
+ * The delete rules: VR-22 (the default view cannot be deleted) and VR-23 (a view zones reference cannot be
+ * deleted by a plain record delete — the message gives the count only).
+ * @param {{ op: "delete", id?: string }} mutation
+ * @param {object|null} current
+ * @param {{ defaultRow: object|null, references: Set<string>|number|null }} deps
+ * @returns {void}
+ */
+function validateDelete(mutation, current, deps) {
+	if (!current || typeof current.name !== "string") {
+		throw new ViewError("VIEW_NOT_FOUND", "the view is not stored", { field: "name" });
+	}
+	if (deps?.defaultRow?.view === current.name) {
+		throw new ViewError("DEFAULT_DELETE", `"${current.name}" is the default view — point the default at another view first`, { field: "name", view: current.name });
+	}
+	const refs = deps?.references;
+	const count = refs instanceof Set ? refs.size : typeof refs === "number" ? refs : 0;
+	if (count > 0) {
+		throw new ViewError("VIEW_IN_USE", `${count} zone(s) or forward zone(s) reference "${current.name}" — use views.remove`, { field: "name", view: current.name });
+	}
+}
+
+/**
+ * Normalize and rule-check one `view-default` write (§3.2). The singleton's `key` is the constant `"default"` on
+ * every write, so the store's unique check allows exactly one live row.
+ * @param {{ op: "create"|"update"|"delete", fields?: object, id?: string }} mutation
+ * @param {object|null} current
+ * @param {unknown} by - ignored
+ * @param {{ rows: object[], defaultRow: object|null, publicRecursion: boolean, privateRanges: unknown }} deps
+ * @returns {object} the normalized singleton fields (`{ key: "default", view }`)
+ * @throws {ViewError} the first DR rule the write breaks
+ */
+export function validateDefaultWrite(mutation, current, by, deps) {
+	const { rows, defaultRow, publicRecursion, privateRanges } = deps ?? {};
+	const op = mutation?.op;
+	if (op === "delete") {
+		throw new ViewError("DEFAULT_DELETE", "the default singleton cannot be deleted — point it at another view instead", { field: "key" });
+	}
+	if (op !== "create" && op !== "update") {
+		throw new ViewError("BAD_DEFAULT", `op is "create", "update" or "delete", got ${JSON.stringify(op)}`, { field: "view" });
+	}
+	const view = mutation.fields?.view;
+	if (typeof view !== "string" || view.length === 0) {
+		throw new ViewError("BAD_DEFAULT", `view is the name of the default view, got ${JSON.stringify(view)}`, { field: "view" });
+	}
+	if (op === "create" && defaultRow) {
+		throw new ViewError("DEFAULT_EXISTS", "the default singleton already exists — update it instead", { field: "key" });
+	}
+	const live = Array.isArray(rows) ? rows : [];
+	if (!live.some((row) => row?.name === view)) {
+		throw new ViewError("VIEW_NOT_FOUND", `no live view named "${view}"`, { field: "view" });
+	}
+	// DR-4: with the switch off, naming a view that would be public-recursive as the default is refused — the
+	// default catches every unmatched client, so it counts like a `*` source (§3.5 condition 3).
+	if (publicRecursion !== true) {
+		const row = live.find((r) => r?.name === view);
+		const privateTable = parsePrivateTable(privateRanges).table;
+		if (isPublicRecursive({ name: view, recursion: row?.recursion === true, internal: row?.internal === true, match: row?.match ?? { sources: [], listeners: [] } }, { defaultName: view, privateTable, countsAsDefault: true })) {
+			throw new ViewError("PUBLIC_RECURSION_OFF", `publicRecursion is off: "${view}" would be public-recursive as the default — the default catches every unmatched client`, { field: "view", view });
+		}
+	}
+	return { key: "default", view };
+}
+
+
+
+

@@ -1,0 +1,145 @@
+/**
+ *	@Project: @cldmv/digby-ext-views
+ *	@Filename: /src/lib/limits.mjs
+ *	@Date: 2026-12-01T00:00:00-08:00
+ *	@Author: Nate Corcoran <CLDMV>
+ *	@Email: <Shinrai@users.noreply.github.com>
+ *	-----
+ *	@Last modified by: Nate Corcoran <CLDMV> (Shinrai@users.noreply.github.com)
+ *	@Last modified time: 2026-12-01T00:00:00-08:00
+ *	-----
+ *	@Copyright: Copyright (c) 2013-2026 Catalyzed Motivation Inc. All rights reserved.
+ *
+ */
+
+/**
+ * @fileoverview The limits and the public-recursion predicate (CLDMV/digby#15 §3.5, §4.3), host-free and
+ * browser-safe: the constants and the two derivations the write rules, the compile pass, `check` and the editor
+ * all share. This module exists so that `check.mjs` — which the UI runs (§16) — never imports `rules.mjs`
+ * (§2.5: the UI imports `names.mjs` and `cidr.mjs`, never the rules, because those import the host's answer
+ * helper). Only `rules.mjs` imports `@cldmv/rummage/answer`.
+ */
+
+import { isBroad, parseCidr } from "./cidr.mjs";
+import { isViewName, RESERVED_VIEW_NAME } from "./names.mjs";
+import { ViewError } from "./errors.mjs";
+
+/** The limits (§4.3): 64 views, 1,024 sources and 32 listeners per view, 65,536 entries in total, order 0..1e6. */
+export const VIEW_LIMIT = 64;
+export const SOURCE_LIMIT = 1024;
+export const LISTENER_LIMIT = 32;
+export const ENTRY_LIMIT = 65536;
+export const ORDER_MAX = 1_000_000;
+
+/** Is this a `*`-only source list? The token stands for both /0s and is handled before parsing (§2.4). */
+export function isAnySources(sources) {
+	return sources.length === 1 && sources[0] === "*";
+}
+
+/** Is this a single `0.0.0.0/0` plus a single `::/0` — exactly one of each, the pair that collapses to `*`? */
+export function isZeroPair(canonical) {
+	return canonical.length === 2 && canonical.includes("0.0.0.0/0") && canonical.includes("::/0");
+}
+
+/**
+ * Is the view public-recursive, `P(v)` (§3.5)? `recursion === true` and at least one of: not internal; the sources
+ * include `*`, a /0 or BROAD; it is (or is about to become) the default; a BROAD source. BROAD is judged only when
+ * the private table is non-empty.
+ * @param {{ name?: string, recursion: boolean, internal: boolean, match?: { sources?: string[] } }} v
+ * @param {{ defaultName: string|null, privateTable: object[], countsAsDefault?: boolean }} at
+ * @returns {boolean}
+ */
+export function isPublicRecursive(v, { defaultName, privateTable, countsAsDefault = false }) {
+	if (v.recursion !== true) return false;
+	const sources = v.match?.sources ?? [];
+	if (v.internal !== true) return true;
+	if (isAnySources(sources) || sources.includes("0.0.0.0/0") || sources.includes("::/0")) return true;
+	if (countsAsDefault || (defaultName !== null && v.name === defaultName)) return true;
+	return sources.some((source) => source !== "*" && isBroad(parseCidr(source), privateTable));
+}
+
+/**
+ * The served value (§3.5): `effectiveRecursion = recursion && (publicRecursion || !P(v))`.
+ * @param {object} v - the normalized row
+ * @param {{ publicRecursion: boolean, defaultName: string|null, privateTable: object[] }} at
+ * @returns {boolean}
+ */
+export function effectiveRecursionOf(v, { publicRecursion, defaultName, privateTable }) {
+	if (v.recursion !== true) return false;
+	if (publicRecursion) return true;
+	return !isPublicRecursive(v, { defaultName, privateTable });
+}
+
+/** Every control character except tab (the r1 round's M3): U+0000–U+0008, U+000A–U+001F, U+007F–U+009F. */
+export const CONTROL_CHARS = /[\u0000-\u0008\u000a-\u001f\u007f-\u009f]/;
+
+/**
+ * Normalize one stored row with the shape rules VR-2..VR-18 — no cross-row rules (§6.4 step 3). The caller skips a
+ * failing row with a `BAD_STORED_VIEW` warning `{ id, rule }`; only a write outside validate can store one. This
+ * module is host-free, so the pass, `check` and the rules share the one implementation (the r2 review's N2).
+ * @param {object} row
+ * @returns {object} the normalized row
+ * @throws {ViewError} the first shape rule the row breaks (with the code the warning names)
+ */
+export function normalizeStored(row) {
+	if (!row || typeof row !== "object" || !isViewName(row.name)) {
+		throw new ViewError("BAD_NAME", `a stored view's name is a name per the grammar — got ${JSON.stringify(row?.name)}`, { field: "name" });
+	}
+	if (row.name === RESERVED_VIEW_NAME) {
+		throw new ViewError("RESERVED_NAME", `"all" is reserved — it is zones' all-variants key`, { field: "name" });
+	}
+	if (row.order !== undefined && (typeof row.order !== "number" || !Number.isInteger(row.order) || row.order < 0 || row.order > ORDER_MAX)) {
+		throw new ViewError("BAD_ORDER", `order is an integer 0..${ORDER_MAX}, got ${JSON.stringify(row.order)}`, { field: "order" });
+	}
+	const match = row.match ?? {};
+	if (match === null || typeof match !== "object" || Array.isArray(match)) {
+		throw new ViewError("BAD_VIEW", "match is a plain object with sources, listeners and networks", { field: "match" });
+	}
+	for (const key of ["sources", "listeners", "networks"]) {
+		if (!Array.isArray(match[key])) {
+			throw new ViewError("BAD_VIEW", `match.${key} is an array`, { field: "match" });
+		}
+	}
+	if (match.networks.length > 0) {
+		throw new ViewError("NETWORKS_NOT_YET", "match.networks is slice 4 — it must be empty for now", { field: "match" });
+	}
+	let sources = isAnySources(match.sources) ? ["*"] : match.sources.map((source) => (source === "*" ? "*" : parseCidr(source).canonical));
+	if (!isAnySources(sources) && isZeroPair(sources)) sources = ["*"]; // the stored /0 pair is the token, like the write path
+	if (sources.includes("*") && sources.length > 1) {
+		throw new ViewError("BAD_SOURCES", `"*" is the only source when present`, { field: "match" });
+	}
+	const seen = new Set();
+	for (const source of sources) {
+		if (seen.has(source)) throw new ViewError("DUPLICATE_SOURCE", `${source} appears twice in one view`, { field: "match" });
+		seen.add(source);
+	}
+	for (const listener of match.listeners) {
+		if (!isViewName(listener)) throw new ViewError("BAD_LISTENER", `a listener is a name per the view-name grammar — got ${JSON.stringify(listener)}`, { field: "match" });
+	}
+	if (new Set(match.listeners).size !== match.listeners.length) {
+		throw new ViewError("BAD_LISTENER", "a listener appears twice in one view", { field: "match" });
+	}
+	if (typeof row.recursion !== "boolean") throw new ViewError("BAD_RECURSION", `recursion is a boolean, got ${JSON.stringify(row.recursion)}`, { field: "recursion" });
+	if (typeof row.internal !== "boolean") throw new ViewError("BAD_INTERNAL", `internal is a boolean, got ${JSON.stringify(row.internal)}`, { field: "internal" });
+	if (row.transfers !== undefined && row.transfers !== false) throw new ViewError("TRANSFERS_NOT_YET", "transfers is slice 1 — it must be false for now", { field: "transfers" });
+	if (row.blocking !== undefined && row.blocking !== null) throw new ViewError("BLOCKING_NOT_YET", "blocking is slice 1 — it must be null for now", { field: "blocking" });
+	if (row.description !== undefined && row.description !== null) {
+		if (typeof row.description !== "string" || row.description.length > 500 || CONTROL_CHARS.test(row.description)) {
+			throw new ViewError("BAD_DESCRIPTION", "description is null, or at most 500 characters with no control character other than tab", { field: "description" });
+		}
+	}
+	if (sources.length > SOURCE_LIMIT || match.listeners.length > LISTENER_LIMIT) {
+		throw new ViewError("TOO_MANY", `at most ${SOURCE_LIMIT} sources and ${LISTENER_LIMIT} listeners per view`, { field: "match" });
+	}
+	return {
+		...row,
+		name: row.name,
+		order: (row.order ?? 0) === 0 ? 0 : row.order ?? 0, // -0 is stored as 0
+		match: { sources, listeners: [...match.listeners], networks: [] },
+		recursion: row.recursion,
+		internal: row.internal,
+		transfers: row.transfers ?? false,
+		blocking: row.blocking ?? null,
+		description: row.description ?? null
+	};
+}
