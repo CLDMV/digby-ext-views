@@ -41,7 +41,10 @@ const EXEMPT = [
 	{ file: "tick.mjs", fn: "run", label: "the tick's rejection handler (§9.3, exemption 1) — a fault (a rejected read, a refused seed, a failed push) keeps the last good snapshot serving, re-marks dirty, records the fault and sets the 5 s backoff." },
 	{ file: "compile-run.mjs", fn: "compileViews", label: "the stored-row skip (§9.3, exemption 3) — a stored row that fails its shape rules is skipped with a BAD_STORED_VIEW warning and the rest of the views still compile." },
 	{ file: "check.mjs", fn: "checkViews", label: "the stored-row skip (§9.3, exemption 3) — a stored row that fails its shape rules is skipped with a BAD_STORED_VIEW warning and the rest of the views still compile." },
-	{ file: "cidr.mjs", fn: "parsePrivateTable", label: "the private-range entry skip (§9.3, exemption 4) — a table entry the parser refuses is skipped with a BAD_PRIVATE_RANGE warning and the rest of the table parses." }
+	{ file: "cidr.mjs", fn: "parsePrivateTable", label: "the private-range entry skip (§9.3, exemption 4) — a table entry the parser refuses is skipped with a BAD_PRIVATE_RANGE warning and the rest of the table parses." },
+	{ file: "main.mjs", fn: "readStatus", label: "the page's status read (§16) — a read that fails (the page opened before the first pass compiled, or the leaf is refused) leaves the page drawn with nothing new to show; the next write's readStatus re-reads." },
+	{ file: "main.mjs", fn: "readStatus", label: "the page's check read (§16) — the same page-level read failure: the list keeps its last badges and the next read retries." },
+	{ file: "warnings.mjs", fn: "parseCidrOr", label: "the editor's inline validation probe (§16) — an unparseable source text is a reported field message, never a fault; the probe exists to tell the two apart." }
 ];
 
 describe("the catch-sites gate (§9.3, §17.7)", () => {
