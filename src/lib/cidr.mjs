@@ -179,6 +179,24 @@ export function formatIPv6(value) {
  * @returns {{ family: 4|6, value: number|bigint, length: number, canonical: string }}
  * @throws {ViewError} `BAD_CIDR` with the reason
  */
+/**
+ * Does this text parse as a CIDR (any family, canonical or not)? The NON-THROWING check the UI's inline validation
+ * uses (the r2 review's §9.3 note): an unparseable source text is a reported field message, never a thrown refusal —
+ * so the check is a predicate, not a try/catch probe at the call site.
+ * @param {unknown} text
+ * @returns {boolean}
+ */
+export function isCidrText(text) {
+	if (typeof text !== "string" || text.length === 0) return false;
+	try {
+		parseCidr(text);
+		return true;
+	// catch-exempt: the parser-refusal probe (§9.3 kind 4's family) — an unparseable source text is a reported field message, never a fault; the predicate exists to tell the two apart without a try/catch at every call site.
+	} catch {
+		return false;
+	}
+}
+
 export function parseCidr(text) {
 	if (typeof text !== "string" || text.length === 0) {
 		throw new ViewError("BAD_CIDR", `a source is a CIDR or an address, got ${JSON.stringify(text)}`, { field: "match" });

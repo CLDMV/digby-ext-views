@@ -41,10 +41,15 @@ const EXEMPT = [
 	{ file: "tick.mjs", fn: "run", label: "the tick's rejection handler (§9.3, exemption 1) — a fault (a rejected read, a refused seed, a failed push) keeps the last good snapshot serving, re-marks dirty, records the fault and sets the 5 s backoff." },
 	{ file: "compile-run.mjs", fn: "compileViews", label: "the stored-row skip (§9.3, exemption 3) — a stored row that fails its shape rules is skipped with a BAD_STORED_VIEW warning and the rest of the views still compile." },
 	{ file: "check.mjs", fn: "checkViews", label: "the stored-row skip (§9.3, exemption 3) — a stored row that fails its shape rules is skipped with a BAD_STORED_VIEW warning and the rest of the views still compile." },
+	{ file: "cidr.mjs", fn: "isCidrText", label: "the parser-refusal probe (§9.3 kind 4's family) — an unparseable source text is a reported field message, never a fault; the predicate exists to tell the two apart without a try/catch at every call site." },
 	{ file: "cidr.mjs", fn: "parsePrivateTable", label: "the private-range entry skip (§9.3, exemption 4) — a table entry the parser refuses is skipped with a BAD_PRIVATE_RANGE warning and the rest of the table parses." },
-	{ file: "main.mjs", fn: "readStatus", label: "the page's status read (§16) — a read that fails (the page opened before the first pass compiled, or the leaf is refused) leaves the page drawn with nothing new to show; the next write's readStatus re-reads." },
-	{ file: "main.mjs", fn: "readStatus", label: "the page's check read (§16) — the same page-level read failure: the list keeps its last badges and the next read retries." },
-	{ file: "warnings.mjs", fn: "parseCidrOr", label: "the editor's inline validation probe (§16) — an unparseable source text is a reported field message, never a fault; the probe exists to tell the two apart." }
+	{ file: "main.mjs", fn: "readStatus", label: "the page's status read (§9.3 kind 5) — a failed read renders the failure: the last drawn state stands (never reset to defaults) and a neutral \"status unavailable\" notice shows; the next watch tick re-reads." },
+	{ file: "main.mjs", fn: "setDefault", label: "a refused default write renders on the picker's record banner (the singleton's recordId below) — the banner IS the failure shown; the flow continues so the next pick still runs." },
+	{ file: "main.mjs", fn: "setDefault", label: "the same banner rendering for an refused update — the singleton's banner shows the reason." },
+	{ file: "main.mjs", fn: "moveRow", label: "a refused move renders on the moved row's record banner (the row's recordHost above) — the banner IS the failure shown; the chain stays alive so a later drag still runs." },
+	{ file: "main.mjs", fn: "runTester", label: "the tester's read (§9.3 kind 5) — a refused classify renders in the result slot as the answer the person running it sees." },
+	{ file: "main.mjs", fn: "saveDraft", label: "the editor's write (§9.3 kind 5) — a refused save renders its reason above the sheet's footer and the form keeps (the record pattern)." },
+	{ file: "main.mjs", fn: "render", label: "the page's first paint (§9.3 kind 5) — a failed read renders the failure: the drawn state stands, the \"status unavailable\" notice shows and the reason is logged; the next watch tick repaints." }
 ];
 
 describe("the catch-sites gate (§9.3, §17.7)", () => {

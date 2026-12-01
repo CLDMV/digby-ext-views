@@ -1,0 +1,81 @@
+/**
+ *
+ *	@Project: @cldmv/digby-ext-views
+ *	@Filename: i18n/en-us.jsonv
+ *	@Date: 2026-12-01T00:00:00+00:00
+ *	@Author: Shinrai <CLDMV>
+ *	@Email: <Shinrai@users.noreply.github.com>
+ *	-----
+ *	@Last modified by: Shinrai <CLDMV>
+ *	@Last modified time: 2026-12-01T00:00:00+00:00
+ *	-----
+ *	@Copyright: Copyright (c) 2013-2026 Catalyzed Motivation Inc. All rights reserved.
+ *
+ */
+
+{
+	views: {
+		displayName: "Views",
+		addView: "Add view",
+		noViews: "No views yet — add the first one.",
+		lastFaultNotice: "The classifier was not rebuilt: the previous one is still serving.",
+		pushNotice: "The server has not received the latest views yet.",
+		statusUnavailable: "Status unavailable — showing the last known state.",
+		pushFailed: "not received",
+		listenerChip: "listener: {listener}",
+		badge: {
+			default: "default",
+			internal: "internal",
+			"recursion-off": "recursion off",
+			"recursion-suppressed": "recursion suppressed"
+		},
+		warnCountTooltip: "warnings from the check for this view",
+		rowEdit: "Edit",
+		rowMakeDefault: "Make default",
+		defaultPickerLabel: "Default view",
+		defaultPickerPlaceholder: "Choose the default view",
+		nameLabel: "Name",
+		descriptionLabel: "Description",
+		recursionToggle: "Recursion",
+		internalToggle: "Internal only",
+		anySourceToggle: "Any address (*)",
+		sourcesPlaceholder: "192.0.2.0/24",
+		sourcesAdd: "Add source",
+		sourcesEmpty: "No sources — the view matches nothing.",
+		listenersLabel: "Listeners",
+		listenersPlaceholder: "udp-lan",
+		listenersAdd: "Add listener",
+		listenersEmpty: "No listeners — the view answers on every listener.",
+		testerTitle: "Classify tester",
+		testerAddressLabel: "Client address",
+		testerAddressPlaceholder: "192.0.2.10",
+		testerListenerLabel: "Listener",
+		testerListenerPlaceholder: "any listener, or type one",
+		testerRun: "Classify",
+		testerView: "View",
+		testerMatchedBy: "Matched by",
+		testerSource: "Source",
+		testerListener: "Listener",
+		testerShadowed: "Shadowed by",
+		testerRecursion: "Recursion",
+		testerInternal: "Internal",
+		testerIsLan: "LAN client",
+		testerVersion: "Version",
+		yes: "yes",
+		no: "no",
+		field: {
+			BAD_NAME: "\"{value}\" is not a view name: 1-32 characters, a lowercase letter first, no trailing hyphen",
+			BAD_SOURCE: "\"{value}\" is not an address or CIDR",
+			BAD_LISTENER: "\"{value}\" is not a listener name (lowercase letters, digits and hyphens)"
+		},
+		warning: {
+			OPEN_RESOLVER: "This view serves recursion to every client it matches.",
+			"INTERNAL_PUBLIC_RANGE.ANY": "Every client in this view gets private answers and private zones (the sources cover everything).",
+			"INTERNAL_PUBLIC_RANGE.BROAD": "Every client in this view gets private answers and private zones (a source is broader than the private table).",
+			RECURSION_SUPPRESSED: "Recursion is on for this view, but the switch suppresses it — the view serves no recursion.",
+			IPV6_ONLY_LISTENER: "A listener is IPv6-only: IPv4 clients never reach it.",
+			SHADOWED_SOURCE: "A source of this view is shadowed by a longer one elsewhere.",
+			"UNREACHABLE_VIEW.NO_SOURCES": "This view matches nothing until it has sources. Use * for any address."
+		}
+	}
+}

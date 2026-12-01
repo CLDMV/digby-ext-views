@@ -95,9 +95,11 @@ export function activate(context) {
 	);
 
 	// The read commands (§8.3): the renderer reaches them via context.ext.invoke("views.<cmd>", …). Each handler is
-	// captured off `self.views` HERE — `self` is in-call-only, and a stored closure has none.
+	// captured off `self.views` HERE — `self` is in-call-only, and a stored closure has none. `views.list` is the
+	// page's read path (§8.3's sources pull through it), answering the FULL rows — id and rowVersion ride.
 	context.commands.register("views.classify", self.views.classify);
 	context.commands.register("views.check", self.views.check);
+	context.commands.register("views.list", self.views.list);
 	context.commands.register("views.status", self.views.status);
 }
 

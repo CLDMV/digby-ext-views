@@ -65,6 +65,31 @@ function importSpecifiers(file) {
 	return specifiers;
 }
 
+describe("the views page's import graph (N2, from src/view/views/main.mjs)", () => {
+	it("the page's static import graph reaches only views' own pure libs and @cldmv/rummage/browser", () => {
+		const seen = new Set();
+		const stack = [path.join(SRC_DIR, "view", "views", "main.mjs")];
+		const reached = [];
+		while (stack.length > 0) {
+			const file = stack.pop();
+			if (seen.has(file)) continue;
+			seen.add(file);
+			for (const specifier of importSpecifiers(file)) {
+				if (specifier.startsWith("@cldmv/")) {
+					if (specifier !== "@cldmv/rummage/browser" && specifier !== "@cldmv/rummage/uuid") reached.push(`${file} → ${specifier}`);
+					continue;
+				}
+				if (specifier.endsWith("rules.mjs")) reached.push(`${file} → ${specifier}`);
+				if (specifier.startsWith(".")) {
+					const resolved = path.resolve(path.dirname(file), specifier);
+					if (resolved.startsWith(SRC_DIR) && !seen.has(resolved)) stack.push(resolved);
+				}
+			}
+		}
+		expect(reached, reached.join("\n")).toEqual([]);
+	});
+});
+
 describe("check.mjs is host-free (N2)", () => {
 	it("check.mjs's static import graph never reaches rules.mjs or @cldmv/rummage/*", () => {
 		const seen = new Set();

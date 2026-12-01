@@ -31,9 +31,11 @@ export const manifest = {
 
 export function activate(context) {
 	// CAPTURE-AT-ENTRY: the view factory fires from a shell tab/tile click,
-	// outside any api-call extent — capture the render leaf now, off ctx.own.
+	// outside any api-call extent — capture the render leaf now, off ctx.own. The factory's second argument is the
+	// view MOUNT (subscriptions, signal, onRefresh — rummage view-mount.mjs); the SURFACES are this context, which
+	// the closure carries (the mount face carries none of them — the test rig's face has no extra).
 	const render = context.own.main.render;
-	context.views?.register?.("views.main", (host) => render(host, context));
+	context.views?.register?.("views.main", (host, mount) => render(host, context, mount));
 }
 
 export function deactivate() {}

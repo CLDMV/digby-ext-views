@@ -29,5 +29,7 @@ export default async function list() {
 	const rows = await self.host.records.query("view");
 	const [defaultRow = null] = await self.host.records.query("view-default");
 	const views = [...(Array.isArray(rows) ? rows : [])].sort((a, b) => ((a.order ?? 0) - (b.order ?? 0)) || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
-	return { views, default: defaultRow?.view ?? null, defaultRow: defaultRow ? { id: defaultRow.id, view: defaultRow.view } : null };
+	// The FULL singleton row (the r2 review's §8.3 change): id and rowVersion ride, so writes made from it carry
+	// the right CAS version.
+	return { views, default: defaultRow?.view ?? null, defaultRow: defaultRow ? { ...defaultRow } : null };
 }

@@ -15,19 +15,19 @@ import { SEED_VIEWS } from "../../src/lib/seed.mjs";
 
 const draft = (over = {}) => ({ name: "guests", sources: ["192.0.2.0/24"], listeners: [], recursion: false, internal: false, ...over });
 
-describe("validateDraft (§16 — the editor's inline validation)", () => {
-	it("a name off the grammar is reported; a grammar name is not", () => {
-		expect(validateDraft(draft({ name: "Lan" })).name).toHaveLength(1);
+describe("validateDraft (§16 — the editor's inline validation, structured entries)", () => {
+	it("a name off the grammar is reported as its code and params; a grammar name is not", () => {
+		expect(validateDraft(draft({ name: "Lan" })).name).toEqual([{ code: "BAD_NAME", params: { value: "Lan" } }]);
 		expect(validateDraft(draft({ name: "lan" })).name).toEqual([]);
 	});
 
-	it("a source that is neither a CIDR, *, nor a /0 form is reported", () => {
+	it("a source that is neither a CIDR, *, nor a /0 form is reported as BAD_SOURCE", () => {
 		const out = validateDraft(draft({ sources: ["192.0.2.0/24", "*", "0.0.0.0/0", "::/0", "2001:db8::/32", "not-a-cidr"] }));
-		expect(out.sources).toEqual(['"not-a-cidr" is not an address or CIDR']);
+		expect(out.sources).toEqual([{ code: "BAD_SOURCE", params: { value: "not-a-cidr" } }]);
 	});
 
-	it("a listener that is not a listener name is reported", () => {
-		expect(validateDraft(draft({ listeners: ["udp-lan", "UDP"] })).listeners).toEqual(['"UDP" is not a listener name (lowercase letters, digits and hyphens)']);
+	it("a listener that is not a listener name is reported as BAD_LISTENER", () => {
+		expect(validateDraft(draft({ listeners: ["udp-lan", "UDP"] })).listeners).toEqual([{ code: "BAD_LISTENER", params: { value: "UDP" } }]);
 	});
 
 	it("the name check is skipped when the name is read-only after create (§16)", () => {
