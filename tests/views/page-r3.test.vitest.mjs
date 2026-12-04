@@ -41,7 +41,7 @@ describe("the reorder plan looks the from-row up by key (the r2 review's Q2)", (
 	it("only the rows whose order actually changed are written", () => {
 		const writes = reorderWrites(ROWS, "c", 1);
 		// lan keeps 10; public takes 20; tailnet takes 30 — tailnet's order changes from 20, so two writes.
-		expect(writes.map((w) => w.id).sort()).toEqual(["c", "b"]);
+		expect(writes.map((w) => w.id).sort()).toEqual(["b", "c"]);
 	});
 });
 

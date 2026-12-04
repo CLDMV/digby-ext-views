@@ -27,13 +27,15 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import path from "node:path";
 import { createRequire } from "node:module";
 
-/** Vite's `parseAst` — the same resolution the regex guard uses (this package's graph, else vitest's own). */
+/** Vite's `parseAst` — the same resolution the regex guard uses: this package's graph, else vitest's own
+ * node_modules (vite is vitest's dependency, not this package's). */
 const req = createRequire(import.meta.url);
 let parseAst;
 try {
 	({ parseAst } = await import("vite"));
 } catch {
-	({ parseAst } = await import(pathToFileURL(req.resolve("vite/package.json")).href.replace("package.json", "dist/node/index.js")));
+	const viteEntry = req.resolve("vite", { paths: [path.dirname(req.resolve("vitest/package.json"))] });
+	({ parseAst } = await import(pathToFileURL(viteEntry).href));
 }
 
 const LIB_DIR = fileURLToPath(new URL("../src/lib", import.meta.url));
