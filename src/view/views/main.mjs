@@ -136,6 +136,21 @@ export function render(host, ctx, mount) {
 	statusNotice.setVisible(false);
 	localNotice.setVisible(false);
 
+	// The keyboard reorder's screen-reader announcement (the primitive's wording, the TRUE position — onStep
+	// returning true silences the primitive's own announcement, whose position was the stale build-time index).
+	let _live = null;
+	const announceMove = (name, position, count) => {
+		if (!_live || !_live.isConnected) {
+			_live = document.createElement("div");
+			_live.className = "hui-sortable__live";
+			_live.setAttribute("aria-live", "polite");
+			_live.setAttribute("role", "status");
+			document.body.appendChild(_live);
+		}
+		_live.textContent = "";
+		requestAnimationFrame(() => (_live.textContent = t("movedAnnouncement", { item: name, position, count })));
+	};
+
 	const pageNotice = (err) => {
 		const code = err?.code ?? String(err?.message ?? err);
 		const key = `notice.${code}`;
@@ -249,12 +264,15 @@ export function render(host, ctx, mount) {
 				// The KEYBOARD move runs HERE, before the primitive's own move: the primitive would report the row's
 				// build-time index, which is stale the moment the page patches in place (the r2 review's Q2 — a
 				// second keyboard move of the same row moved the wrong row). Returning true says handled: the
-				// primitive neither moves nor announces, and this page's own paint re-anchors the focus.
+				// primitive neither moves nor announces, and this page's own paint re-anchors the focus. The
+				// screen-reader announcement is OURS then too — the primitive's said the stale position; announce
+				// the TRUE one (the row's name at its new 1-based index, the primitive's own wording).
 				const ordered = orderedRows(rows);
 				const from = ordered.findIndex((row) => row.id === key);
 				if (from < 0) return true;
 				const to = from + delta;
 				if (to < 0 || to >= ordered.length) return true; // a step past the end: nothing to move
+				announceMove(ordered[from].name, to + 1, ordered.length);
 				moveRow(key, to, "keyboard");
 				return true;
 			},
@@ -325,7 +343,15 @@ export function render(host, ctx, mount) {
 			picker.setValue(defaultRow?.view ?? "");
 		}
 		const bannerId = defaultRow?.id ?? defaultPendingId;
-		if (bannerId && bannerFor !== bannerId) {
+		if (!bannerId) {
+			// The singleton is gone (deleted out from under the page, or never created): the banner bound to the
+			// dead record would linger pointing at nothing — remove it until a singleton exists again.
+			bannerEl?.remove();
+			bannerEl = null;
+			bannerFor = null;
+			return;
+		}
+		if (bannerFor !== bannerId) {
 			bannerEl?.remove();
 			bannerEl = ui.recordBanner({ recordId: bannerId });
 			defaultEl.appendChild(bannerEl);

@@ -68,18 +68,29 @@ afterAll(async () => {
 });
 
 describe("the views page follows its data and its keys (the r2 review's Q1–Q6)", () => {
-	it("Q1 every key the page can build resolves — the editor's codes and reasons included", () => {
+	it("Q1 every key the page can build resolves — EVERY code and reason the editor admits", () => {
+		// The full sets the page's key builder can reach (the r3 review's finding d): the seven editor warning
+		// codes with both UNREACHABLE_VIEW reasons, the five field codes, the four badge keys. A bundle
+		// regression on ANY of these must turn this test red.
 		const keys = [
 			"views.warning.OPEN_RESOLVER",
 			"views.warning.INTERNAL_PUBLIC_RANGE.ANY",
 			"views.warning.INTERNAL_PUBLIC_RANGE.BROAD",
+			"views.warning.RECURSION_SUPPRESSED",
+			"views.warning.IPV6_ONLY_LISTENER",
+			"views.warning.SHADOWED_SOURCE",
+			"views.warning.REDUNDANT_SOURCE",
 			"views.warning.UNREACHABLE_VIEW.NO_SOURCES",
 			"views.warning.UNREACHABLE_VIEW.ALL_SHADOWED",
-			"views.warning.REDUNDANT_SOURCE",
-			"views.warning.SHADOWED_SOURCE",
 			"views.field.BAD_NAME",
+			"views.field.BAD_SOURCE",
+			"views.field.BAD_LISTENER",
+			"views.field.REQUIRED_NAME",
 			"views.field.NAME_TAKEN",
-			"views.badge.recursion-off"
+			"views.badge.default",
+			"views.badge.internal",
+			"views.badge.recursion-off",
+			"views.badge.recursion-suppressed"
 		];
 		const out = Object.fromEntries(keys.map((k) => [k, r.context.i18n.t(k, { value: "x", source: "192.0.2.10/32", winner: "other", covering: "192.0.2.0/24" })]));
 		for (const k of keys) expect(out[k], k).not.toBe(k);
@@ -121,14 +132,22 @@ describe("the views page follows its data and its keys (the r2 review's Q1–Q6)
 		await sleep(2500);
 		await r.catchUp();
 		const picker = page.querySelector("[data-testid='views-default-picker']");
-		const banner = picker.querySelector(".hui-record-banner");
-		const out = { before, after: (await rows("view-default"))[0]?.view };
-		expect(out.after).toBe(before); // refused (publicRecursion off)
-		// The refusal shows on the field: the banner is bound to the singleton's record and the framework
-		// renders "not saved: <reason>" on the server's revert. The banner is MOUNTED for the page's life —
-		// the assertion is its presence in the picker (the review's own shape); the banner's inner text is
-		// framework-rendered and not asserted here.
-		expect(banner, "a refused default write shows on the field (§16)").toBeTruthy();
+		// The refusal's mechanism: the server reverts the write, and the singleton's record carries the reverted
+		// action state — poll it, so the pin fails when the refusal does NOT happen (the r3 review's finding c:
+		// a presence-only check cannot fail on a missing refusal display).
+		const reverted = await until(async () => {
+			const singleton = (await r.context.data.query("view-default", { scopeId: "" }))[0];
+			return singleton?.$action?.state === "reverted" || null;
+		});
+		expect(reverted, "the server refused the pick and the record shows the revert").toBeTruthy();
+		// The refusal's DISPLAY: the banner is bound to the singleton's record; the framework renders
+		// "not saved: <reason>" on the revert. Poll its text — the pin fails when the banner shows nothing.
+		const bannerText = await until(() => {
+			const banner = picker.querySelector(".hui-record-banner");
+			const text = banner?.textContent?.trim() ?? "";
+			return text.length > 0 ? text : null;
+		});
+		expect(bannerText, "the banner carries the refusal, not an empty mount").toMatch(/not saved/i);
 	});
 
 	it("Q4 picking a new default moves the list's default badge", async () => {

@@ -23,6 +23,7 @@
 		statusUnavailable: "Status unavailable — showing the last known state.",
 		pushFailed: "not received",
 		listenerChip: "listener: {listener}",
+		movedAnnouncement: "{item} moved to position {position} of {count}",
 		badge: {
 			default: "default",
 			internal: "internal",

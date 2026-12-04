@@ -26,7 +26,6 @@ export function reorderWrites(rows, key, toIndex) {
 	const ordered = orderedRows(rows);
 	const fromIndex = ordered.findIndex((row) => row.id === key);
 	if (fromIndex < 0) return [];
-	const moved = ordered[fromIndex];
 	if (toIndex < 0 || toIndex >= ordered.length) return [];
 	ordered.splice(toIndex, 0, ...ordered.splice(fromIndex, 1));
 	const writes = [];
