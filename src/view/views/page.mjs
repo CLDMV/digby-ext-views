@@ -125,7 +125,7 @@ export function testerFields(answer) {
 /** The EDITOR's warnings (§15.2, the r2 review's should-fix): only the editor codes ABOUT THE DRAFT — the store-level
  * reports (NO_DEFAULT, NO_PRIVATE_RANGES, BAD_PRIVATE_RANGE, the budgets) and every other view's warnings stay on the
  * list page, where they belong. */
-export const EDITOR_WARNING_CODES = new Set(["OPEN_RESOLVER", "INTERNAL_PUBLIC_RANGE", "RECURSION_SUPPRESSED", "IPV6_ONLY_LISTENER", "SHADOWED_SOURCE", "UNREACHABLE_VIEW"]);
+export const EDITOR_WARNING_CODES = new Set(["OPEN_RESOLVER", "INTERNAL_PUBLIC_RANGE", "RECURSION_SUPPRESSED", "IPV6_ONLY_LISTENER", "SHADOWED_SOURCE", "REDUNDANT_SOURCE", "UNREACHABLE_VIEW"]);
 
 export function editorWarnings(warnings, draftName) {
 	return (Array.isArray(warnings) ? warnings : []).filter((w) => EDITOR_WARNING_CODES.has(w.code) && w.view === draftName);
