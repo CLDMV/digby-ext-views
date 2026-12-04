@@ -30,6 +30,12 @@
 			"recursion-suppressed": "recursion suppressed"
 		},
 		warnCountTooltip: "warnings from the check for this view",
+		versionChip: "v{version}",
+		notice: {
+			offline: "You are offline — the change saves when the connection returns.",
+			"invalid-request": "The change was refused: {code}",
+			fallback: "The change could not be saved: {code}"
+		},
 		rowEdit: "Edit",
 		rowMakeDefault: "Make default",
 		defaultPickerLabel: "Default view",
@@ -66,7 +72,9 @@
 		field: {
 			BAD_NAME: "\"{value}\" is not a view name: 1-32 characters, a lowercase letter first, no trailing hyphen",
 			BAD_SOURCE: "\"{value}\" is not an address or CIDR",
-			BAD_LISTENER: "\"{value}\" is not a listener name (lowercase letters, digits and hyphens)"
+			BAD_LISTENER: "\"{value}\" is not a listener name (lowercase letters, digits and hyphens)",
+			REQUIRED_NAME: "a view needs a name",
+			NAME_TAKEN: "a view named \"{value}\" already exists"
 		},
 		warning: {
 			OPEN_RESOLVER: "This view serves recursion to every client it matches.",
@@ -74,8 +82,12 @@
 			"INTERNAL_PUBLIC_RANGE.BROAD": "Every client in this view gets private answers and private zones (a source is broader than the private table).",
 			RECURSION_SUPPRESSED: "Recursion is on for this view, but the switch suppresses it — the view serves no recursion.",
 			IPV6_ONLY_LISTENER: "A listener is IPv6-only: IPv4 clients never reach it.",
-			SHADOWED_SOURCE: "A source of this view is shadowed by a longer one elsewhere.",
-			"UNREACHABLE_VIEW.NO_SOURCES": "This view matches nothing until it has sources. Use * for any address."
+			// §15.2: an exact tie lost inside one table — the text names the lost source and the winner (the r2
+			// review's should-fix: the old text ignored both params and said "longer", which is not the rule).
+			SHADOWED_SOURCE: "\"{source}\" in this view loses an exact tie to \"{winner}\" — only the winner serves it.",
+			REDUNDANT_SOURCE: "\"{source}\" is inside \"{covering}\" in this view — it never wins.",
+			"UNREACHABLE_VIEW.NO_SOURCES": "This view matches nothing until it has sources. Use * for any address.",
+			"UNREACHABLE_VIEW.ALL_SHADOWED": "Every source of this view loses to another view's — nothing reaches it."
 		}
 	}
 }

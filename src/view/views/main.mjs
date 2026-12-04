@@ -24,8 +24,10 @@ import { validateDraft, liveWarnings } from "./warnings.mjs";
 
 /** How long a keystroke waits before the live warnings rebuild (§16). */
 const WARN_DEBOUNCE_MS = 300;
-/** How long a watch tick waits before the status is re-read (a write settles → the watch fires → one re-read). */
-const STATUS_DEBOUNCE_MS = 150;
+
+/** The record types are declared ONCE per renderer session (the data facade's own rule — declare types in
+ * activate, never per render; the r2 review's nit): a re-register on every open of the page would pile sources. */
+let registeredTypes = false;
 
 /**
  * The render leaf, composed at ext.<app>.views.main.render. The second argument is the view MOUNT (§ rummage
@@ -57,41 +59,55 @@ export function render(host, ctx, mount) {
 	let defaultPendingId = null; // the first create's minted id, until the watch confirms the singleton (the race fix)
 	let editorRefs = null;
 	let warnTimer = 0;
-	let statusTimer = 0;
 
 	// THE READ PATH (§8.3): the sources over views.list, then query before watch. Without a source the facade
-	// answers only this session's own writes and the list is empty forever.
-	data.register("view", { source: async () => (await extInvoke("views.list")).views });
-	data.register("view-default", { source: async () => {
-		const answer = await extInvoke("views.list");
-		return answer.defaultRow ? [answer.defaultRow] : [];
-	} });
-
-	const scheduleStatus = () => {
-		clearTimeout(statusTimer);
-		statusTimer = setTimeout(() => {
-			readStatus();
-		}, STATUS_DEBOUNCE_MS);
-	};
+	// answers only this session's own writes and the list is empty forever. The types are declared ONCE per
+	// session (guarded above) — never again on a re-render.
+	if (!registeredTypes) {
+		data.register("view", { source: async () => (await extInvoke("views.list")).views });
+		data.register("view-default", { source: async () => {
+			const answer = await extInvoke("views.list");
+			return answer.defaultRow ? [answer.defaultRow] : [];
+		} });
+		registeredTypes = true;
+	}
 
 	// §8.3: query BEFORE watch — the watch never fires on subscribe, so the first paint needs the query's answer.
+	// The status and the check are STATE TYPES (§8.2): the same query-before-watch, one row each.
 	const pull = async () => {
 		rows = await data.query("view", { scopeId: "" });
 		const defaults = await data.query("view-default", { scopeId: "" });
 		defaultRow = defaults[0] ?? null;
+		const statusRows = await data.query("view-status", { scopeId: "" });
+		status = statusRows[0] ?? null;
+		const checkRows = await data.query("view-check", { scopeId: "" });
+		checkWarnings = Array.isArray(checkRows[0]?.warnings) ? checkRows[0].warnings : [];
 	};
 
 	mount.subscriptions.push(
 		data.watch("view", { scopeId: "" }, (next) => {
 			rows = Array.isArray(next) ? next : [];
 			paintList();
-			scheduleStatus(); // a write settles → its watch fires → one re-read of the status (not a local resolve)
+			paintDefault(); // a view added later reaches the picker (the r2 review's Q5)
+			paintTester(); // and the tester's listener set may have changed with it
 		}),
 		data.watch("view-default", { scopeId: "" }, (next) => {
 			defaultRow = Array.isArray(next) ? next[0] ?? null : null;
 			defaultPendingId = null;
 			paintDefault();
-			scheduleStatus();
+			paintList(); // the default badge follows the singleton (the r2 review's Q4)
+		}),
+		// THE STATE TYPES (§8.2, §8.3): each announcement carries the fresh read, patched in place — NO re-read
+		// after a write: the write's own record watch repaints, and the server announces when the pass has
+		// consumed it (a swap, a fault, a push result, lastFault clearing / every pass).
+		data.watch("view-status", { scopeId: "" }, (next) => {
+			status = Array.isArray(next) ? next[0] ?? null : next ?? null;
+			paintStatus();
+		}),
+		data.watch("view-check", { scopeId: "" }, (next) => {
+			const row = Array.isArray(next) ? next[0] ?? null : next ?? null;
+			checkWarnings = Array.isArray(row?.warnings) ? row.warnings : [];
+			paintList(); // the warning counts and the suppressed badge follow the check
 		}),
 		// The settings scope is the package's own: digby.views (the r2 review's P5 — "views" is no extension). The
 		// values ride RAW: parsePrivateTable reports NOT_A_LIST itself, so no coercion here hides a bad table.
@@ -112,9 +128,21 @@ export function render(host, ctx, mount) {
 	const faultNotice = ui.notice({ textKey: "views.lastFaultNotice", tone: "warn" });
 	const pushNotice = ui.notice({ textKey: "views.pushNotice", tone: "warn" });
 	const statusNotice = ui.notice({ textKey: "views.statusUnavailable", tone: "neutral" });
+	// §9.3 kind 5: a renderer read's or write's LOCAL rejection shows here — a page notice whose text is an i18n
+	// key chosen by the rejection's code. The last drawn state stands; nothing resets, nothing swallows.
+	const localNotice = ui.notice({ tone: "warn" });
 	faultNotice.setVisible(false);
 	pushNotice.setVisible(false);
 	statusNotice.setVisible(false);
+	localNotice.setVisible(false);
+
+	const pageNotice = (err) => {
+		const code = err?.code ?? String(err?.message ?? err);
+		const key = `notice.${code}`;
+		const text = t(key, { code });
+		localNotice.setText(text === `views.${key}` ? t("notice.fallback", { code }) : text);
+		localNotice.setVisible(true);
+	};
 
 	const header = ui.pageHeader({
 		titleKey: "views.displayName",
@@ -132,27 +160,13 @@ export function render(host, ctx, mount) {
 	root.appendChild(faultNotice);
 	root.appendChild(pushNotice);
 	root.appendChild(statusNotice);
+	root.appendChild(localNotice);
 	const statusEl = document.createElement("div");
 	statusEl.dataset.testid = "views-status";
 	root.appendChild(statusEl);
 	root.appendChild(listEl);
 	root.appendChild(defaultEl);
 	root.appendChild(testerEl);
-
-	// ---- the status read (§9.3 kind 5): a failed read RENDERS the failure ----
-	const readStatus = async () => {
-		try {
-			const next = await extInvoke("views.status");
-			const check = await extInvoke("views.check");
-			status = next;
-			checkWarnings = Array.isArray(check?.warnings) ? check.warnings : [];
-			statusNotice.setVisible(false);
-		// catch-exempt: the page's status read (§9.3 kind 5) — a failed read renders the failure: the last drawn state stands (never reset to defaults) and a neutral "status unavailable" notice shows; the next watch tick re-reads.
-		} catch {
-			statusNotice.setVisible(true);
-		}
-		paintStatus();
-	};
 
 	// ---- the ordered list: row content cached by id:rowVersion + warnings (patches, never redraws) ----
 	const rowNodes = new Map();
@@ -164,11 +178,9 @@ export function render(host, ctx, mount) {
 		if (node) return node;
 		node = document.createElement("div");
 		node.className = "views-row__content";
-		// §16's row: the name leads, then the badges, then the source/listener chips.
-		const name = document.createElement("div");
-		name.className = "views-row__name";
-		name.textContent = row.name;
-		node.appendChild(name);
+		// §16's row: the name leads, then the badges, then the source/listener chips. The name is a BOUND label
+		// (ui.label, kind "view", ref the row's id) — a rename on another device re-draws it in place.
+		node.appendChild(ui.label({ kind: "view", ref: row.id, value: row.name, className: "views-row__name" }));
 		for (const code of badgeCodes(row, defaultRow, checkWarnings)) {
 			node.appendChild(ui.badge({ textKey: `views.badge.${code}`, variant: code === "default" ? "info" : code === "recursion-suppressed" ? "warn" : "neutral" }));
 		}
@@ -196,7 +208,12 @@ export function render(host, ctx, mount) {
 		lastFocusKey = focusKey ?? null;
 		const ordered = orderedRows(rows);
 		const idSeq = ordered.map((row) => row.id);
-		for (const key of [...rowNodes.keys()]) if (!ordered.some((row) => row.id === key.split(":")[0])) rowNodes.delete(key);
+		for (const key of [...rowNodes.keys()]) {
+			if (ordered.some((row) => row.id === key.split(":")[0])) continue;
+			const stale = rowNodes.get(key);
+			if (stale) nodeRowId.delete(stale); // the node's row is gone — its li lookup entry goes with it
+			rowNodes.delete(key);
+		}
 		// PATCH IN PLACE (the redraw rule): when the rows are the SAME SET, the existing lis move into the new order
 		// (a re-parent is a move, never a removal) and a changed row swaps its content node — one removal per changed
 		// row, a keyed patch. Only a membership change rebuilds the list (data leaving and arriving).
@@ -227,7 +244,20 @@ export function render(host, ctx, mount) {
 			itemLabel: (row) => row.name,
 			focusKey: lastFocusKey,
 			emptyText: t("noViews"),
-			onMove: ({ key, from, to, via }) => moveRow(key, from.index, to.index, via),
+			onMove: ({ key, to, via }) => moveRow(key, to.index, via),
+			onStep: (key, delta) => {
+				// The KEYBOARD move runs HERE, before the primitive's own move: the primitive would report the row's
+				// build-time index, which is stale the moment the page patches in place (the r2 review's Q2 — a
+				// second keyboard move of the same row moved the wrong row). Returning true says handled: the
+				// primitive neither moves nor announces, and this page's own paint re-anchors the focus.
+				const ordered = orderedRows(rows);
+				const from = ordered.findIndex((row) => row.id === key);
+				if (from < 0) return true;
+				const to = from + delta;
+				if (to < 0 || to >= ordered.length) return true; // a step past the end: nothing to move
+				moveRow(key, to, "keyboard");
+				return true;
+			},
 			render: (row) => {
 				// The row body: the CACHED content Node (the same element object re-parented — the redraw guard
 				// counts a re-parent as a move, never a redraw) wrapped in a recordHost (a refused move renders
@@ -249,26 +279,38 @@ export function render(host, ctx, mount) {
 	};
 
 	// The moves serialize through a promise chain, so a second drag cannot interleave with a first one still
-	// writing; a rejected write rejects the chain, which onMove surfaces — never swallowed.
+	// writing. The plan finds the from-row BY KEY (reorderWrites) — the primitive's captured index is never
+	// trusted; the drop's `to.index` is read fresh from the DOM at drop time. What the page cannot fix: the
+	// primitive's own no-op check swallows a real drop whose DOM target equals the row's build-time index before
+	// onMove fires at all — PENDING on the rummage primitive fix (CLDMV/rummage#1236).
 	let moveChain = Promise.resolve();
-	const moveRow = (key, fromIndex, toIndex, via) => {
+	const moveRow = (key, toIndex, via) => {
 		moveChain = moveChain.then(async () => {
 			const records = data.records("view", { scopeId: "" });
-			for (const write of reorderWrites(rows, fromIndex, toIndex)) {
+			for (const write of reorderWrites(rows, key, toIndex)) {
 				await records.update(write.id, { order: write.order });
 			}
 			// The keyboard move keeps the moved row's handle focused after the re-render (§16).
 			if (via === "keyboard") paintList(key);
-		// catch-exempt: a refused move renders on the moved row's record banner (the row's recordHost above) — the banner IS the failure shown; the chain stays alive so a later drag still runs.
+		// catch-exempt: the move writes' LOCAL rejection (§9.3 kind 5) — a page notice keyed by the rejection's
+		// code; the last drawn state stands and the repaint re-anchors it, and the chain stays alive so a later
+		// drag still runs. A server refusal never reaches this promise (a facade write resolves on the local
+		// write) — the moved row's record banner shows it.
 		}).catch((err) => {
-			console.error("[views] a move was refused:", err);
+			pageNotice(err);
 			paintList();
 		});
 		return moveChain;
 	};
 
-	// ---- the default picker: one select, updated with setOptions and setValue ----
+	// ---- the default picker: one select, updated with setOptions and setValue; the singleton's record banner is
+	// MOUNTED for the page's life (§16, the r2 review's Q3): a server refusal of a default write shows on it
+	// ("not saved: …", cleared by the framework when the change settles), and a facade write RESOLVES on the
+	// local write — no write handler can ever see a server refusal, so the banner, bound to the record, is what
+	// shows it. The banner is rebuilt only when the singleton's id changes; never appended per failure.
 	let picker = null;
+	let bannerEl = null;
+	let bannerFor = null;
 	const paintDefault = () => {
 		if (!root.isConnected) return;
 		const options = orderedRows(rows).map((row) => ({ value: row.name, label: row.name }));
@@ -285,31 +327,31 @@ export function render(host, ctx, mount) {
 			picker.setOptions(options);
 			picker.setValue(defaultRow?.view ?? "");
 		}
+		const bannerId = defaultRow?.id ?? defaultPendingId;
+		if (bannerId && bannerFor !== bannerId) {
+			bannerEl?.remove();
+			bannerEl = ui.recordBanner({ recordId: bannerId });
+			defaultEl.appendChild(bannerEl);
+			bannerFor = bannerId;
+		}
 	};
 
 	const setDefault = (view) => {
 		const write = defaultWrite(defaultRow, defaultPendingId, view);
 		const records = data.records("view-default", { scopeId: "" });
-		if (write.op === "create") {
-			// The race fix (the r2 review's should-fix): the first create's minted id is kept and the next pick
-			// updates it, until the watch confirms the singleton. The server's unique key is only the backstop.
-			// catch-exempt: a refused default write renders on the picker's record banner (the singleton's recordId below) — the banner IS the failure shown; the flow continues so the next pick still runs.
-			records.create(write.fields).then((created) => {
+		// The race fix (the r2 review's should-fix): the first create's minted id is kept and the next pick updates
+		// it, until the watch confirms the singleton. The server's unique key is only the backstop.
+		// catch-exempt: the default write's LOCAL rejection (§9.3 kind 5) — a page notice keyed by the rejection's
+		// code. A server refusal never reaches this promise (a facade write resolves on the local write) — the
+		// singleton's mounted record banner shows it.
+		const written = write.op === "create"
+			? records.create(write.fields).then((created) => {
 				defaultPendingId = created.id;
-			}, () => paintDefaultBanner());
-		} else {
-			// catch-exempt: the same banner rendering for an refused update — the singleton's banner shows the reason.
-			records.update(write.id, write.fields).catch(() => paintDefaultBanner());
-		}
+			})
+			: records.update(write.id, write.fields);
+		written.catch((err) => pageNotice(err));
 	};
 
-	// The picker's record banner: the singleton's recordId, so a refused default write (PUBLIC_RECURSION_OFF,
-	// VIEW_NOT_FOUND) shows on the field (§16, the r2 review's should-fix).
-	const paintDefaultBanner = () => {
-		const bannerId = defaultRow?.id ?? defaultPendingId;
-		defaultEl.querySelector(".views-default__banner")?.remove();
-		if (bannerId) defaultEl.appendChild(ui.recordBanner({ recordId: bannerId }));
-	};
 
 	// ---- the classify tester ----
 	let testerRefs = null;
@@ -354,15 +396,13 @@ export function render(host, ctx, mount) {
 	};
 
 	const runTester = async () => {
-		try {
-			const answer = await extInvoke("views.classify", { client: testerRefs.address, listener: testerRefs.listener || null });
-			resultSlot.replaceChildren(ui.fieldGrid({
-				items: testerFields(answer).map((f) => ({ label: t(f.labelKey), value: f.bool ? t(f.value ? "yes" : "no") : String(f.value ?? "") }))
-			}));
-			// catch-exempt: the tester's read (§9.3 kind 5) — a refused classify renders in the result slot as the answer the person running it sees.
-		} catch (err) {
-			resultSlot.replaceChildren(ui.notice({ text: String(err?.message ?? err), tone: "warn" }));
-		}
+		// §8.3: the tester is a declared ONLINE operation, called through the facade — an offline call rejects at
+		// once with the standard offline state the action button renders. NO catch here: the actionButton owns the
+		// failed run (§9.3 kind 5's exclusions — the tester is not a page notice).
+		const answer = await data.online("views.classify", { client: testerRefs.address, listener: testerRefs.listener || null });
+		resultSlot.replaceChildren(ui.fieldGrid({
+			items: testerFields(answer).map((f) => ({ label: t(f.labelKey), value: f.bool ? t(f.value ? "yes" : "no") : String(f.value ?? "") }))
+		}));
 	};
 
 	// ---- the editor sheet: the record pattern (view + edit, recordId for the banner) ----
@@ -456,6 +496,7 @@ export function render(host, ctx, mount) {
 			mode: "edit",
 			edit: () => ({ body, save: () => saveDraft(sheet) })
 		});
+		refs.sheet = sheet; // dispose closes it (the r2 review's should-fix)
 		sheet.open();
 		rebuildLists();
 		rebuildWarnings();
@@ -464,25 +505,26 @@ export function render(host, ctx, mount) {
 
 	const saveDraft = async (sheet) => {
 		const refs = editorRefs;
-		const field = validateDraft(refs.draft, { name: !refs.existing });
+		// The name checks: an update skips them (the row owns its name); a create reports an empty name as
+		// REQUIRED_NAME and a name a stored row holds as NAME_TAKEN (the r2 review's should-fixes — the old
+		// code skipped the empty name and silently did nothing, and merged the draft into the row it would
+		// overwrite). `taken` is the page's fact: only a create can collide, with a watched row's name.
+		const taken = !refs.existing && rows.some((row) => row?.name === refs.draft.name);
+		const field = validateDraft(refs.draft, { name: !refs.existing, taken });
 		if (field.name.length > 0 || field.sources.length > 0 || field.listeners.length > 0) {
 			const messages = [...field.name, ...field.sources, ...field.listeners].map((f) => t(`field.${f.code}`, f.params));
 			sheet.setError(new Error(messages.join(" ")));
 			return false; // the form keeps, the reason above the footer
 		}
 		const records = data.records("view", { scopeId: "" });
-		try {
-			if (refs.existing) {
-				const fields = changedFields(refs.draft, refs.row); // only what changed — never a whole-row overwrite
-				if (Object.keys(fields).length > 0) await records.update(refs.row.id, fields);
-			} else {
-				if (!refs.draft.name) return false; // inline-validated above; the empty name keeps the form
-				await records.create({ name: refs.draft.name, description: refs.draft.description === "" ? null : refs.draft.description, match: { networks: [], sources: [...refs.draft.sources], listeners: [...refs.draft.listeners] }, recursion: refs.draft.recursion, internal: refs.draft.internal });
-			}
-			// catch-exempt: the editor's write (§9.3 kind 5) — a refused save renders its reason above the sheet's footer and the form keeps (the record pattern).
-		} catch (err) {
-			sheet.setError(err);
-			return false;
+		// NO catch: the write's rejection propagates to the sheet, whose save contract keeps the form open with
+		// the reason (§9.3 kind 5's exclusions — the editor's save is not a page notice). A server refusal never
+		// reaches this promise (a facade write resolves on the local write) — the sheet's record banner shows it.
+		if (refs.existing) {
+			const fields = changedFields(refs.draft, refs.row); // only what changed — never a whole-row overwrite
+			if (Object.keys(fields).length > 0) await records.update(refs.row.id, fields);
+		} else {
+			await records.create({ name: refs.draft.name, description: refs.draft.description === "" ? null : refs.draft.description, match: { networks: [], sources: [...refs.draft.sources], listeners: [...refs.draft.listeners] }, recursion: refs.draft.recursion, internal: refs.draft.internal });
 		}
 		return true;
 	};
@@ -497,8 +539,8 @@ export function render(host, ctx, mount) {
 			ui.chipGroup({
 				compact: true,
 				items: [
-					{ id: "version", label: `v${status.version ?? 0}` },
-					...(status.push ? [{ id: "push", label: status.push.ok === false ? t("pushFailed") : `v${status.push.version ?? ""}` }] : [])
+					{ id: "version", label: t("versionChip", { version: status.version ?? 0 }) },
+					...(status.push ? [{ id: "push", label: status.push.ok === false ? t("pushFailed") : t("versionChip", { version: status.push.version ?? "" }) }] : [])
 				]
 			})
 		);
@@ -512,27 +554,33 @@ export function render(host, ctx, mount) {
 			paintTester();
 			paintList();
 			paintDefault();
-			readStatus();
+			paintStatus();
 		})
-		// catch-exempt: the page's first paint (§9.3 kind 5) — a failed read renders the failure: the drawn state stands, the "status unavailable" notice shows and the reason is logged; the next watch tick repaints.
+		// catch-exempt: the page's state reads (§9.3 kind 5) — a failed read renders the failure: the drawn state
+		// stands, the "status unavailable" notice shows and the kind-5 notice names the code; the next
+		// announcement repaints.
 		.catch((err) => {
-			console.error("[views] the first paint failed:", err);
+			pageNotice(err);
 			statusNotice.setVisible(true);
 		});
 
-	// A page refresh re-reads the scopes this mount holds (CLDMV/rummage#277).
+	// A page refresh re-reads the scopes this mount holds (CLDMV/rummage#277) — the watches re-pull; the paints
+	// here re-render from what the watches answer.
 	mount.onRefresh?.(async () => {
 		paintList();
 		paintDefault();
-		await readStatus();
+		paintStatus();
 	});
 
 	return {
 		dispose() {
 			clearTimeout(warnTimer);
-			clearTimeout(statusTimer);
+			// The open editor sheet closes with the page (the r2 review's should-fix: the old dispose closed
+			// nothing, and editorRefs = null then made a later Save throw on the stale refs).
+			editorRefs?.sheet?.close?.("api");
 			editorRefs = null;
 			rowNodes.clear();
+			nodeRowId.clear();
 		}
 	};
 }

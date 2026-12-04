@@ -25,6 +25,16 @@ import { execFileSync } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import path from "node:path";
+import { createRequire } from "node:module";
+
+/** Vite's `parseAst` — the same resolution the regex guard uses (this package's graph, else vitest's own). */
+const req = createRequire(import.meta.url);
+let parseAst;
+try {
+	({ parseAst } = await import("vite"));
+} catch {
+	({ parseAst } = await import(pathToFileURL(req.resolve("vite/package.json")).href.replace("package.json", "dist/node/index.js")));
+}
 
 const LIB_DIR = fileURLToPath(new URL("../src/lib", import.meta.url));
 const SRC_DIR = fileURLToPath(new URL("../src", import.meta.url));
@@ -52,17 +62,42 @@ describe("the libraries load natively (N1)", () => {
 	}
 });
 
-/** The static import specifiers of one module, however they are written (`import … from`, `export … from`). */
+/** The static import specifiers of one module, PARSED (the r2 review's should-fix: the old regex missed
+ * `import "x"`, any `import()` not at line start, and told nothing about node:/bare specifiers). Vite's
+ * `parseAst` walks the module: every `import`/`export … from` declaration's source and every dynamic
+ * `import("literal")`. */
 function importSpecifiers(file) {
-	const source = readFileSync(file, "utf8");
 	const specifiers = [];
-	for (const match of source.matchAll(/(?:^|\n)\s*(?:import|export)\s[^;]*?from\s*["']([^"']+)["']/g)) {
-		specifiers.push(match[1]);
-	}
-	for (const match of source.matchAll(/(?:^|\n)\s*import\s*\(\s*["']([^"']+)["']\s*\)/g)) {
-		specifiers.push(match[1]);
-	}
+	const walk = (node) => {
+		if (!node || typeof node !== "object") return;
+		if (node.type === "ImportDeclaration" || node.type === "ExportNamedDeclaration" || node.type === "ExportAllDeclaration") {
+			if (node.source?.value != null) specifiers.push(String(node.source.value));
+		}
+		if (node.type === "ImportExpression" && node.source?.type === "Literal" && node.source.value != null) {
+			specifiers.push(String(node.source.value));
+		}
+		for (const key of Object.keys(node)) {
+			if (key === "type" || key === "start" || key === "end") continue;
+			const value = node[key];
+			if (value && typeof value === "object") walk(value);
+			else if (Array.isArray(value)) for (const item of value) if (item && typeof item === "object") walk(item);
+		}
+	};
+	walk(parseAst(readFileSync(file, "utf8")));
 	return specifiers;
+}
+
+/** The import graph's VIOLATIONS for one module: a `@cldmv/*` specifier other than the browser surface, any
+ * `node:` builtin, and any bare (non-relative) specifier — the page's graph must be views' own files plus
+ * @cldmv/rummage/browser, nothing else (N2, §2.5). */
+function violationsOf(specifiers) {
+	return specifiers.filter((specifier) => {
+		if (specifier === "@cldmv/rummage/browser") return false;
+		if (specifier.startsWith("@cldmv/")) return true;
+		if (specifier.startsWith("node:")) return true;
+		if (specifier.startsWith("./") || specifier.startsWith("../")) return false;
+		return true; // a bare specifier (a package import) is off the page's graph
+	});
 }
 
 describe("the views page's import graph (N2, from src/view/views/main.mjs)", () => {
@@ -75,10 +110,7 @@ describe("the views page's import graph (N2, from src/view/views/main.mjs)", () 
 			if (seen.has(file)) continue;
 			seen.add(file);
 			for (const specifier of importSpecifiers(file)) {
-				if (specifier.startsWith("@cldmv/")) {
-					if (specifier !== "@cldmv/rummage/browser" && specifier !== "@cldmv/rummage/uuid") reached.push(`${file} → ${specifier}`);
-					continue;
-				}
+				if (violationsOf([specifier]).length > 0) reached.push(`${file} → ${specifier}`);
 				if (specifier.endsWith("rules.mjs")) reached.push(`${file} → ${specifier}`);
 				if (specifier.startsWith(".")) {
 					const resolved = path.resolve(path.dirname(file), specifier);

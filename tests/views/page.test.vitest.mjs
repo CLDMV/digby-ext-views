@@ -20,10 +20,11 @@ describe("orderedRows (§16's display order)", () => {
 	});
 });
 
-describe("reorderWrites (§16's steps of 10)", () => {
-	it("re-steps the rows between the old and new index, only the changed ones", () => {
+describe("reorderWrites (§16's steps of 10, the from-row found BY KEY)", () => {
+	it("re-steps the rows between the moved row and its new index, only the changed ones", () => {
 		const rows = [row({ id: "1", order: 10 }), row({ id: "2", order: 20 }), row({ id: "3", order: 30 })];
-		expect(reorderWrites(rows, 2, 0)).toEqual([
+		// The primitive's build-time index is never trusted (the r2 review's Q2): the plan finds the row by key.
+		expect(reorderWrites(rows, "3", 0)).toEqual([
 			{ id: "3", order: 10 },
 			{ id: "1", order: 20 },
 			{ id: "2", order: 30 }
@@ -32,11 +33,11 @@ describe("reorderWrites (§16's steps of 10)", () => {
 
 	it("a move that changes nothing writes nothing", () => {
 		const rows = [row({ id: "1", order: 10 }), row({ id: "2", order: 20 })];
-		expect(reorderWrites(rows, 0, 0)).toEqual([]);
+		expect(reorderWrites(rows, "1", 0)).toEqual([]);
 	});
 
-	it("an out-of-range index writes nothing", () => {
-		expect(reorderWrites([row()], 5, 0)).toEqual([]);
+	it("an out-of-range target writes nothing", () => {
+		expect(reorderWrites([row({ id: "1" })], "1", 5)).toEqual([]);
 	});
 });
 

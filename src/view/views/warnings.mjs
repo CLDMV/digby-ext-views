@@ -24,7 +24,16 @@ import { checkViews } from "../../lib/check.mjs";
  * @returns {{ name: Array<{ code: string, params: object }>, sources: Array<{ code: string, params: object }>, listeners: Array<{ code: string, params: object }> }}
  */
 export function validateDraft(draft, options = {}) {
-	const name = options.name === false ? [] : (typeof draft?.name === "string" && draft.name.length > 0 && !isViewName(draft.name) ? [{ code: "BAD_NAME", params: { value: draft.name } }] : []);
+	// The name checks (§16): an UPDATE skips them (the row owns its name); a CREATE reports an empty name as
+	// REQUIRED_NAME (the r2 review's should-fix: the old skip made Save silently do nothing) and a name a stored
+	// row already holds as NAME_TAKEN (the r2 review's should-fix: the old liveWarnings merge silently compared
+	// the draft against the row it would overwrite).
+	const name = [];
+	if (options.name !== false) {
+		if (!draft?.name) name.push({ code: "REQUIRED_NAME" });
+		else if (!isViewName(draft.name)) name.push({ code: "BAD_NAME", params: { value: draft.name } });
+		if (options.taken) name.push({ code: "NAME_TAKEN", params: { value: draft?.name ?? "" } });
+	}
 	const sources = (Array.isArray(draft?.sources) ? draft.sources : []).filter((s) => !(typeof s === "string" && (s === "*" || s === "0.0.0.0/0" || s === "::/0" || isCidrText(s)))).map((s) => ({ code: "BAD_SOURCE", params: { value: s } }));
 	const listeners = (Array.isArray(draft?.listeners) ? draft.listeners : []).filter((l) => !(typeof l === "string" && l.length > 0 && isViewName(l))).map((l) => ({ code: "BAD_LISTENER", params: { value: l } }));
 	return { name, sources, listeners };

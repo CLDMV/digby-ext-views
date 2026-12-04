@@ -16,12 +16,18 @@ export function orderedRows(rows) {
 	return [...(Array.isArray(rows) ? rows : [])].sort((a, b) => (a?.order ?? 0) - (b?.order ?? 0) || (a?.name < b?.name ? -1 : a?.name > b?.name ? 1 : 0));
 }
 
-/** The order writes a move needs: the rows between the old and new index re-stepped in 10s (§16), ONLY the changed
- * ones. Order only affects ties, so a transient order is harmless. */
-export function reorderWrites(rows, fromIndex, toIndex) {
+/** The order writes a move needs: the rows between the moved row and its new index re-stepped in 10s (§16), ONLY
+ * the changed ones. Order only affects ties, so a transient order is harmless. The from-row is found BY KEY — the
+ * sortable primitive's build-time index goes stale the moment the page patches in place (the r2 review's Q2: a
+ * second keyboard move of the same row moved the wrong row because the primitive reported the row's OLD index).
+ * The caller passes the key it was told about and the fresh DOM index it is going to; the plan never trusts a
+ * captured index. An unknown key plans nothing. */
+export function reorderWrites(rows, key, toIndex) {
 	const ordered = orderedRows(rows);
+	const fromIndex = ordered.findIndex((row) => row.id === key);
+	if (fromIndex < 0) return [];
 	const moved = ordered[fromIndex];
-	if (!moved) return [];
+	if (toIndex < 0 || toIndex >= ordered.length) return [];
 	ordered.splice(toIndex, 0, ...ordered.splice(fromIndex, 1));
 	const writes = [];
 	for (let i = 0; i < ordered.length; i++) {
@@ -53,8 +59,11 @@ export function changedFields(draft, row) {
 	const match = { networks: [], ...(row?.match ?? {}) };
 	const sources = [...draft.sources];
 	const listeners = [...draft.listeners];
-	if (JSON.stringify(match.sources ?? []) !== JSON.stringify(sources) || JSON.stringify(match.listeners ?? []) !== JSON.stringify(listeners) || !(row?.match?.networks ?? []).every((n) => match.networks.includes(n))) {
-		fields.match = { ...match, sources, listeners };
+	const networks = [...(row?.match?.networks ?? [])];
+	// The networks are compared like the rest (the r2 review's nit: the old `.every` could never see a change —
+	// the page never edits them, so the only honest test is equality with the stored list).
+	if (JSON.stringify(match.sources ?? []) !== JSON.stringify(sources) || JSON.stringify(match.listeners ?? []) !== JSON.stringify(listeners) || JSON.stringify(match.networks ?? []) !== JSON.stringify(networks)) {
+		fields.match = { networks, sources, listeners };
 	}
 	if ((row?.recursion === true) !== draft.recursion) fields.recursion = draft.recursion;
 	if ((row?.internal === true) !== draft.internal) fields.internal = draft.internal;

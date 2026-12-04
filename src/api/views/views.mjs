@@ -60,6 +60,11 @@ export function activate(context) {
 	// `self.host.settings.get` would throw. One reader serves every path (§6.2).
 	const settingsGet = context.storage.settings.get;
 	setSettingsReader((name) => settingsGet(name));
+	// THE STATE ANNOUNCER (§8.2): the tick announces view-status after every status move and view-check after
+	// every pass, content-free. `self` is in-call-only — captured HERE, bound, and handed to the tick.
+	const stateChanged = self.host.state.changed;
+	const announceStatus = () => stateChanged("view-status", { scopeId: "" });
+	const announceCheck = () => stateChanged("view-check", { scopeId: "" });
 
 	// The tick (§6.3): single flight, sequence numbers, the run steps (backoff → seed → pass → push), the fault
 	// recording and the 5 s backoff. The `compile` leaf awaits through it.
@@ -67,7 +72,9 @@ export function activate(context) {
 		query: (type) => recordsQuery(type),
 		apply: (mutation) => recordsApply(mutation),
 		push,
-		readSetting: (name) => settingsGet(name)
+		readSetting: (name) => settingsGet(name),
+		announceStatus,
+		announceCheck
 	});
 	_tick = tickState;
 	setTick(tickState);
@@ -87,10 +94,14 @@ export function activate(context) {
 	_bootJob = schedulerOnce(0, tickState.run, { name: BOOT_JOB });
 
 	// The subscription is on the EXT-HOST BUS — `context.events.on` — because that is the bus the record apply's
-	// `data:changed` goes out on. The listener only marks the tick dirty for this package's own record types.
+	// `data:changed` goes out on. The listener only marks the tick dirty for this package's own record types. A
+	// zones-type write (zone, rrset — zones' own record types) may move the store-reference reports the check
+	// builds (DANGLING_ZONE_VIEW, FORWARD_VIEW_NO_RECURSION), so it announces view-check too (§8.2): the devices
+	// holding the type re-read the check, no polling.
 	_offs.push(
 		context.events.on("data:changed", (frame) => {
 			if (frame?.type === "view" || frame?.type === "view-default") tickState.markDirty();
+			if (frame?.type === "zone" || frame?.type === "rrset") announceCheck();
 		})
 	);
 

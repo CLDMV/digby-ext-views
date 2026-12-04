@@ -24,9 +24,10 @@ import { checkViews } from "../../lib/check.mjs";
 import { readSettingOf } from "../../lib/state.mjs";
 
 /**
- * @returns {Promise<{ ok: boolean, warnings: object[] }>} every pass and build warning plus the operation-grade
- *   reports; `ok` true when no warning is of a refusal-grade kind (slice 1 has none — kept for the G13 shape)
- * @throws a fault — a rejected read propagates (§9.2: a check that cannot read fails, it does not guess)
+ * The `view-check` state read (§8.2): ONE object — the scope's one row, its id "check" — the G13 answer shape
+ * (`ok` + `warnings`) under the row id. A fault propagates: a check that cannot read fails, it does not guess.
+ * @returns {Promise<{ id: string, ok: boolean, warnings: object[] }>}
+ * @throws a fault — a rejected read propagates (§9.2)
  */
 export default async function check() {
 	const rows = await self.host.records.query("view");
@@ -35,5 +36,6 @@ export default async function check() {
 	const privateRanges = await readSettingOf("privateRanges");
 	const leaf = self.zones?.view?.references; // undefined when zones is not composed
 	const references = typeof leaf === "function" ? await leaf() : null;
-	return checkViews({ rows, defaultRow, publicRecursion, privateRanges, references });
+	const answer = checkViews({ rows, defaultRow, publicRecursion, privateRanges, references });
+	return { id: "check", ok: answer.ok, warnings: answer.warnings };
 }
