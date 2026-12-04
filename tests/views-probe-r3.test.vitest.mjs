@@ -132,21 +132,19 @@ describe("the views page follows its data and its keys (the r2 review's Q1–Q6)
 		await sleep(2500);
 		await r.catchUp();
 		const picker = page.querySelector("[data-testid='views-default-picker']");
-		// The refusal's mechanism: the server reverts the write, and the singleton's record carries the reverted
-		// action state — poll it, so the pin fails when the refusal does NOT happen (the r3 review's finding c:
-		// a presence-only check cannot fail on a missing refusal display).
-		const reverted = await until(async () => {
-			const singleton = (await r.context.data.query("view-default", { scopeId: "" }))[0];
-			return singleton?.$action?.state === "reverted" || null;
-		});
-		expect(reverted, "the server refused the pick and the record shows the revert").toBeTruthy();
-		// The refusal's DISPLAY: the banner is bound to the singleton's record; the framework renders
-		// "not saved: <reason>" on the revert. Poll its text — the pin fails when the banner shows nothing.
-		const bannerText = await until(() => {
+		// The refusal's mechanism: the server reverts the write (the raw store's singleton row unchanged), so
+		// poll until the revert has landed — the pin fails when the refusal does NOT happen (the r3 review's
+		// finding c: a presence-only check cannot fail on a missing refusal display). The DISPLAY: the banner
+		// is bound to the singleton's record; the framework renders "not saved: <reason>" on the revert — poll
+		// its text, so the pin fails when the banner shows nothing.
+		const bannerText = await until(async () => {
+			const after = (await rows("view-default"))[0]?.view;
+			if (after !== before) return null; // not reverted yet
 			const banner = picker.querySelector(".hui-record-banner");
 			const text = banner?.textContent?.trim() ?? "";
 			return text.length > 0 ? text : null;
 		});
+		expect((await rows("view-default"))[0]?.view).toBe(before); // reverted (publicRecursion off)
 		expect(bannerText, "the banner carries the refusal, not an empty mount").toMatch(/not saved/i);
 	});
 
