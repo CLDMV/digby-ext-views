@@ -124,16 +124,23 @@ describe("the views page follows its data and its keys (the r2 review's Q1–Q6)
 		// index is a REAL move and must land — the unfixed primitive swallowed exactly this (red-first proven
 		// against the unfixed tree, v5a3-drop-red.log). The drop announcement's TEXT resolution is rummage's
 		// own suite's pin; this test pins that an announcement fired.
+		// The mover is the seed's third view ("public") BY NAME: its build-time index in the primitive (built at
+		// mount with the seed order) is 2. The earlier tests leave the order mutated (Q2 moved its own mover to
+		// the top), so the mover CANNOT be picked by current position — a red-first run caught exactly that
+		// (the drop then never targeted a stale build index and the unfixed primitive looked fine).
+		const mover = "public";
 		const start = await storeOrder();
-		const mover = start[2]; // build-time index 2
 		const handle = () => rowLi(mover).querySelector(".hui-sortable__handle");
-		// Two keyboard moves up, exactly Q2's shape: the mover's live index is 0, its build-time index still 2.
-		handle().dispatchEvent(new window.KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true }));
-		await until(async () => (await storeOrder()).indexOf(mover) === 1);
-		await until(() => domOrder().indexOf(mover) === 1);
-		handle().dispatchEvent(new window.KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true }));
-		await until(async () => (await storeOrder()).indexOf(mover) === 0);
-		await until(() => domOrder().indexOf(mover) === 0);
+		// Keyboard-move the mover to the top (each step waits for the index to drop), so its live index is 0
+		// and its build-time index is still 2.
+		for (;;) {
+			const at = (await storeOrder()).indexOf(mover);
+			if (at <= 0) break;
+			handle().dispatchEvent(new window.KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true }));
+			await until(async () => (await storeOrder()).indexOf(mover) === at - 1);
+			await until(() => domOrder().indexOf(mover) === at - 1);
+		}
+		expect((await storeOrder()).indexOf(mover), "the mover starts at the top").toBe(0);
 		clearRedrawFindings();
 		// A drop whose DOM target is index 2 (the bottom of the list) equals the STALE build index — the
 		// unfixed primitive's no-op gate swallowed this real move before onMove ever fired, leaving the mover
@@ -156,7 +163,9 @@ describe("the views page follows its data and its keys (the r2 review's Q1–Q6)
 		await until(async () => (await storeOrder()).indexOf(mover) === 2);
 		await until(() => domOrder().indexOf(mover) === 2);
 		const end = { store: await storeOrder(), dom: domOrder() };
-		// WHICH row moved: the drop moved the MOVER to the bottom — the other two never left their relative order.
+		// WHICH row moved: the drop moved the MOVER to the bottom — the other two never left their relative
+		// order. The swallowed result (the mover still at the top) differs from this, so the pin fails when the
+		// primitive swallows.
 		expect(end.store, "a pointer drop after an in-place patch moves the right row — not swallowed").toEqual([...start.filter((n) => n !== mover), mover]);
 		expect(end.dom).toEqual(end.store);
 		await sleep(30); // the announcement writes its text in a frame
