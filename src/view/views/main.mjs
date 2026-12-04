@@ -292,11 +292,8 @@ export function render(host, ctx, mount) {
 			}
 			// The keyboard move keeps the moved row's handle focused after the re-render (§16).
 			if (via === "keyboard") paintList(key);
-		// catch-exempt: the move writes' LOCAL rejection (§9.3 kind 5) — a page notice keyed by the rejection's
-		// code; the last drawn state stands and the repaint re-anchors it, and the chain stays alive so a later
-		// drag still runs. A server refusal never reaches this promise (a facade write resolves on the local
-		// write) — the moved row's record banner shows it.
 		}).catch((err) => {
+			// catch-exempt: the move writes' LOCAL rejection (§9.3 kind 5) — a page notice keyed by the code; the state stands, the chain stays alive; a server refusal never reaches a facade write (the row's record banner shows it).
 			pageNotice(err);
 			paintList();
 		});
@@ -341,14 +338,12 @@ export function render(host, ctx, mount) {
 		const records = data.records("view-default", { scopeId: "" });
 		// The race fix (the r2 review's should-fix): the first create's minted id is kept and the next pick updates
 		// it, until the watch confirms the singleton. The server's unique key is only the backstop.
-		// catch-exempt: the default write's LOCAL rejection (§9.3 kind 5) — a page notice keyed by the rejection's
-		// code. A server refusal never reaches this promise (a facade write resolves on the local write) — the
-		// singleton's mounted record banner shows it.
 		const written = write.op === "create"
 			? records.create(write.fields).then((created) => {
 				defaultPendingId = created.id;
 			})
 			: records.update(write.id, write.fields);
+		// catch-exempt: the default write's LOCAL rejection (§9.3 kind 5) — a page notice keyed by the code; a server refusal never reaches a facade write (the singleton's mounted record banner shows it).
 		written.catch((err) => pageNotice(err));
 	};
 
@@ -556,10 +551,8 @@ export function render(host, ctx, mount) {
 			paintDefault();
 			paintStatus();
 		})
-		// catch-exempt: the page's state reads (§9.3 kind 5) — a failed read renders the failure: the drawn state
-		// stands, the "status unavailable" notice shows and the kind-5 notice names the code; the next
-		// announcement repaints.
 		.catch((err) => {
+			// catch-exempt: the page's state reads (§9.3 kind 5) — a failed read renders the failure: the drawn state stands, the "status unavailable" notice shows and the kind-5 notice names the code; the next announcement repaints.
 			pageNotice(err);
 			statusNotice.setVisible(true);
 		});
