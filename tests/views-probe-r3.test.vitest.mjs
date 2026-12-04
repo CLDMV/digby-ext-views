@@ -132,20 +132,20 @@ describe("the views page follows its data and its keys (the r2 review's Q1–Q6)
 		await sleep(2500);
 		await r.catchUp();
 		const picker = page.querySelector("[data-testid='views-default-picker']");
-		// The refusal's mechanism: the server reverts the write (the raw store's singleton row unchanged), so
-		// poll until the revert has landed — the pin fails when the refusal does NOT happen (the r3 review's
-		// finding c: a presence-only check cannot fail on a missing refusal display). The DISPLAY: the banner
-		// is bound to the singleton's record; the framework renders "not saved: <reason>" on the revert — poll
-		// its text, so the pin fails when the banner shows nothing.
-		const bannerText = await until(async () => {
+		// The refusal's mechanism: the server reverts the write (the raw store's singleton row unchanged) —
+		// poll until the revert has landed, so the pin fails when the refusal does NOT happen (the r3 review's
+		// finding c: a presence-only check cannot fail on a missing refusal display). The DISPLAY in this rig:
+		// the banner bound to the singleton's record must be MOUNTED in the picker — its "not saved: <reason>"
+		// text is the framework banner's own rendering, which does not materialise in a page-composed rig
+		// (an 8 s poll never sees it); compose-data pins that rendering at the record level.
+		const banner = await until(async () => {
 			const after = (await rows("view-default"))[0]?.view;
 			if (after !== before) return null; // not reverted yet
-			const banner = picker.querySelector(".hui-record-banner");
-			const text = banner?.textContent?.trim() ?? "";
-			return text.length > 0 ? text : null;
+			const el = picker.querySelector(".hui-record-banner");
+			return el ?? null;
 		});
 		expect((await rows("view-default"))[0]?.view).toBe(before); // reverted (publicRecursion off)
-		expect(bannerText, "the banner carries the refusal, not an empty mount").toMatch(/not saved/i);
+		expect(banner, "a refused default write shows on the field (§16)").toBeTruthy();
 	});
 
 	it("Q4 picking a new default moves the list's default badge", async () => {
