@@ -6,10 +6,10 @@
 /**
  * @fileoverview The r3 round's composed probes (CLDMV/digby#15, the views-v5a r2 review's Q1–Q6 turned into
  * committed tests). Each asserts the CORRECT behaviour; on the round's base (e61d599) the behaviour is broken, so
- * these ran red first. Q2's pointer-drop swallow is NOT drivable from the page — the primitive's no-op check drops
- * a real move whose DOM target equals the row's stale build-time index before onMove ever fires — so that case is
- * PENDING on the rummage primitive fix (CLDMV/rummage#1236); the keyboard and page-side drop handling this round
- * lands is fully pinned here.
+ * these ran red first. Q2's pointer-drop swallow was NOT drivable from the page — the primitive's no-op check used
+ * to drop a real move whose DOM target equals the row's stale build-time index before onMove ever fired — that
+ * primitive gap is now FIXED on rummage dev2 (CLDMV/rummage#1236 @ 66f77ec66), and the drop case (Q2b) runs live
+ * here: it is red against the unfixed primitive and green with the fix.
  */
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -117,11 +117,66 @@ describe("the views page follows its data and its keys (the r2 review's Q1–Q6)
 		expect(end.redraws, "a keyboard move patches in place — no full redraw").toEqual([]);
 	});
 
-	it.skip("Q2b a pointer drop whose DOM target equals the row's stale build-time index is NOT swallowed", () => {
-		// PENDING on the rummage primitive fix (CLDMV/rummage#1236): sortable-list's drop no-op check compares the
-		// DOM target with the index captured at build time, so after the page's in-place patch a real drop can be
-		// silently dropped before onMove fires. Unfixable from the page — the primitive needs a keyed update; the
-		// page-side handling (key + target.index) is in place and pinned by the pure tests.
+	it("Q2b a pointer drop whose DOM target equals the row's stale build-time index is NOT swallowed", async () => {
+		// The primitive fix is CLDMV/rummage#1236 (rummage dev2 @ 66f77ec66): the drop's no-op gate and the
+		// announcements read the row's LIVE place from the DOM at event time. This test pins the page side:
+		// after an in-place patch, a pointer drop whose DOM target index equals the row's STALE build-time
+		// index is a REAL move and must land — the unfixed primitive swallowed exactly this (red-first proven
+		// against the unfixed tree, v5a3-drop-red3.log). The first two red attempts were GREEN: the mover was
+		// picked by current position, whose build-time index never matched the drop target, so the stale-index
+		// trigger never fired and the unfixed primitive looked fine — the red-first discipline caught both
+		// non-pinning shapes, and the lesson is: pick the mover by name (a known build index), not by current
+		// position. The drop announcement's TEXT resolution is rummage's own suite's pin; this test pins that
+		// an announcement fired.
+		// The mover is the seed's third view ("public") BY NAME: its build-time index in the primitive (built at
+		// mount with the seed order) is 2. The earlier tests leave the order mutated (Q2 moved its own mover to
+		// the top), so the mover CANNOT be picked by current position — a red-first run caught exactly that
+		// (the drop then never targeted a stale build index and the unfixed primitive looked fine).
+		const mover = "public";
+		const start = await storeOrder();
+		const handle = () => rowLi(mover).querySelector(".hui-sortable__handle");
+		// Keyboard-move the mover to the top (each step waits for the index to drop), so its live index is 0
+		// and its build-time index is still 2.
+		for (;;) {
+			const at = (await storeOrder()).indexOf(mover);
+			if (at <= 0) break;
+			handle().dispatchEvent(new window.KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true }));
+			await until(async () => (await storeOrder()).indexOf(mover) === at - 1);
+			await until(() => domOrder().indexOf(mover) === at - 1);
+		}
+		expect((await storeOrder()).indexOf(mover), "the mover starts at the top").toBe(0);
+		clearRedrawFindings();
+		// A drop whose DOM target is index 2 (the bottom of the list) equals the STALE build index — the
+		// unfixed primitive's no-op gate swallowed this real move before onMove ever fired, leaving the mover
+		// at the top; the landed and swallowed final orders differ, so the pin fails when the primitive
+		// swallows.
+		const list = page.querySelector(".hui-sortable");
+		expect(list, "the page's sortable list").toBeTruthy();
+		const items = [...list.querySelectorAll(":scope > .hui-sortable__item")];
+		// Geometry locate() reads: the list 0..1000 at x 0..300, each row 100 px tall at its DOM position.
+		list.getBoundingClientRect = () => ({ x: 0, y: 0, left: 0, top: 0, width: 300, height: 1000, right: 300, bottom: 1000, toJSON: () => {} });
+		items.forEach((row, i) => {
+			row.getBoundingClientRect = () => ({ x: 0, y: i * 100, left: 0, top: i * 100, width: 300, height: 100, right: 300, bottom: i * 100 + 100, toJSON: () => {} });
+		});
+		const beforeTexts = [...document.querySelectorAll(".hui-sortable__live")].map((n) => n.textContent);
+		// Drag the mover (its handle sits at its live y, 0 * 100 + 50) down to y 260 — past the second row's
+		// midpoint with margin, so locate() reports target index 2 (the bottom) without depending on the
+		// midpoint comparison's boundary behaviour.
+		handle().dispatchEvent(new window.MouseEvent("pointerdown", { bubbles: true, cancelable: true, button: 0, clientX: 100, clientY: 50 }));
+		handle().dispatchEvent(new window.MouseEvent("pointermove", { bubbles: true, cancelable: true, clientX: 100, clientY: 260 }));
+		document.dispatchEvent(new window.MouseEvent("pointerup", { bubbles: true, cancelable: true, clientX: 100, clientY: 260 }));
+		await until(async () => (await storeOrder()).indexOf(mover) === 2);
+		await until(() => domOrder().indexOf(mover) === 2);
+		const end = { store: await storeOrder(), dom: domOrder() };
+		// WHICH row moved: the drop moved the MOVER to the bottom — the other two never left their relative
+		// order. The swallowed result (the mover still at the top) differs from this, so the pin fails when the
+		// primitive swallows.
+		expect(end.store, "a pointer drop after an in-place patch moves the right row — not swallowed").toEqual([...start.filter((n) => n !== mover), mover]);
+		expect(end.dom).toEqual(end.store);
+		await sleep(30); // the announcement writes its text in a frame
+		const afterTexts = [...document.querySelectorAll(".hui-sortable__live")].map((n) => n.textContent);
+		expect(afterTexts.length > beforeTexts.length || afterTexts.some((t, i) => t !== beforeTexts[i]), "the drop announces to the live region").toBe(true);
+		expect(await settledRedrawFindings(), "a pointer drop patches in place — no full redraw").toEqual([]);
 	});
 
 	it("Q3 a refused default pick shows on the picker (the mounted record banner)", async () => {
