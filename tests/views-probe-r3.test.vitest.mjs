@@ -6,10 +6,10 @@
 /**
  * @fileoverview The r3 round's composed probes (CLDMV/digby#15, the views-v5a r2 review's Q1–Q6 turned into
  * committed tests). Each asserts the CORRECT behaviour; on the round's base (e61d599) the behaviour is broken, so
- * these ran red first. Q2's pointer-drop swallow is NOT drivable from the page — the primitive's no-op check drops
- * a real move whose DOM target equals the row's stale build-time index before onMove ever fires — so that case is
- * PENDING on the rummage primitive fix (CLDMV/rummage#1236); the keyboard and page-side drop handling this round
- * lands is fully pinned here.
+ * these ran red first. Q2's pointer-drop swallow was NOT drivable from the page — the primitive's no-op check used
+ * to drop a real move whose DOM target equals the row's stale build-time index before onMove ever fired — that
+ * primitive gap is now FIXED on rummage dev2 (CLDMV/rummage#1236 @ 66f77ec66), and the drop case (Q2b) runs live
+ * here: it is red against the unfixed primitive and green with the fix.
  */
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -122,10 +122,12 @@ describe("the views page follows its data and its keys (the r2 review's Q1–Q6)
 		// announcements read the row's LIVE place from the DOM at event time. This test pins the page side:
 		// after an in-place patch, a pointer drop whose DOM target index equals the row's STALE build-time
 		// index is a REAL move and must land — the unfixed primitive swallowed exactly this (red-first proven
-		// against the unfixed tree, v5a3-drop-red3.log; the first two red attempts were green because the
-		// scenario could not distinguish a swallowed drop from a landed one — the red-first discipline caught
-		// both non-pinning shapes). The drop announcement's TEXT resolution is rummage's own suite's pin; this
-		// test pins that an announcement fired.
+		// against the unfixed tree, v5a3-drop-red3.log). The first two red attempts were GREEN: the mover was
+		// picked by current position, whose build-time index never matched the drop target, so the stale-index
+		// trigger never fired and the unfixed primitive looked fine — the red-first discipline caught both
+		// non-pinning shapes, and the lesson is: pick the mover by name (a known build index), not by current
+		// position. The drop announcement's TEXT resolution is rummage's own suite's pin; this test pins that
+		// an announcement fired.
 		// The mover is the seed's third view ("public") BY NAME: its build-time index in the primitive (built at
 		// mount with the seed order) is 2. The earlier tests leave the order mutated (Q2 moved its own mover to
 		// the top), so the mover CANNOT be picked by current position — a red-first run caught exactly that
@@ -146,8 +148,8 @@ describe("the views page follows its data and its keys (the r2 review's Q1–Q6)
 		clearRedrawFindings();
 		// A drop whose DOM target is index 2 (the bottom of the list) equals the STALE build index — the
 		// unfixed primitive's no-op gate swallowed this real move before onMove ever fired, leaving the mover
-		// at the top. (A drop to the bottom from live index 1 would NOT distinguish: the landed result equals
-		// the unchanged order — the red-first run caught exactly that tautology.)
+		// at the top; the landed and swallowed final orders differ, so the pin fails when the primitive
+		// swallows.
 		const list = page.querySelector(".hui-sortable");
 		expect(list, "the page's sortable list").toBeTruthy();
 		const items = [...list.querySelectorAll(":scope > .hui-sortable__item")];
@@ -157,11 +159,12 @@ describe("the views page follows its data and its keys (the r2 review's Q1–Q6)
 			row.getBoundingClientRect = () => ({ x: 0, y: i * 100, left: 0, top: i * 100, width: 300, height: 100, right: 300, bottom: i * 100 + 100, toJSON: () => {} });
 		});
 		const beforeTexts = [...document.querySelectorAll(".hui-sortable__live")].map((n) => n.textContent);
-		// Drag the mover (its handle sits at its live y, 1 * 100 + 50) down to y 250 — past the second row's
-		// midpoint, so locate() reports target index 2 (the bottom).
-		handle().dispatchEvent(new window.MouseEvent("pointerdown", { bubbles: true, cancelable: true, button: 0, clientX: 100, clientY: 150 }));
-		handle().dispatchEvent(new window.MouseEvent("pointermove", { bubbles: true, cancelable: true, clientX: 100, clientY: 250 }));
-		document.dispatchEvent(new window.MouseEvent("pointerup", { bubbles: true, cancelable: true, clientX: 100, clientY: 250 }));
+		// Drag the mover (its handle sits at its live y, 0 * 100 + 50) down to y 260 — past the second row's
+		// midpoint with margin, so locate() reports target index 2 (the bottom) without depending on the
+		// midpoint comparison's boundary behaviour.
+		handle().dispatchEvent(new window.MouseEvent("pointerdown", { bubbles: true, cancelable: true, button: 0, clientX: 100, clientY: 50 }));
+		handle().dispatchEvent(new window.MouseEvent("pointermove", { bubbles: true, cancelable: true, clientX: 100, clientY: 260 }));
+		document.dispatchEvent(new window.MouseEvent("pointerup", { bubbles: true, cancelable: true, clientX: 100, clientY: 260 }));
 		await until(async () => (await storeOrder()).indexOf(mover) === 2);
 		await until(() => domOrder().indexOf(mover) === 2);
 		const end = { store: await storeOrder(), dom: domOrder() };
