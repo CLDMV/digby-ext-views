@@ -127,13 +127,18 @@ describe("the views page follows its data and its keys (the r2 review's Q1–Q6)
 		const start = await storeOrder();
 		const mover = start[2]; // build-time index 2
 		const handle = () => rowLi(mover).querySelector(".hui-sortable__handle");
+		// Two keyboard moves up, exactly Q2's shape: the mover's live index is 0, its build-time index still 2.
 		handle().dispatchEvent(new window.KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true }));
 		await until(async () => (await storeOrder()).indexOf(mover) === 1);
 		await until(() => domOrder().indexOf(mover) === 1);
+		handle().dispatchEvent(new window.KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true }));
+		await until(async () => (await storeOrder()).indexOf(mover) === 0);
+		await until(() => domOrder().indexOf(mover) === 0);
 		clearRedrawFindings();
-		// The mover's live index is now 1; its build-time index is still 2. A drop whose DOM target is index 2
-		// (the bottom of the list) equals the STALE build index — the unfixed primitive's no-op gate swallowed
-		// this real move before onMove ever fired.
+		// A drop whose DOM target is index 2 (the bottom of the list) equals the STALE build index — the
+		// unfixed primitive's no-op gate swallowed this real move before onMove ever fired, leaving the mover
+		// at the top. (A drop to the bottom from live index 1 would NOT distinguish: the landed result equals
+		// the unchanged order — the red-first run caught exactly that tautology.)
 		const list = page.querySelector(".hui-sortable");
 		expect(list, "the page's sortable list").toBeTruthy();
 		const items = [...list.querySelectorAll(":scope > .hui-sortable__item")];
