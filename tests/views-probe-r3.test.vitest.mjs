@@ -117,11 +117,47 @@ describe("the views page follows its data and its keys (the r2 review's Q1–Q6)
 		expect(end.redraws, "a keyboard move patches in place — no full redraw").toEqual([]);
 	});
 
-	it.skip("Q2b a pointer drop whose DOM target equals the row's stale build-time index is NOT swallowed", () => {
-		// PENDING on the rummage primitive fix (CLDMV/rummage#1236): sortable-list's drop no-op check compares the
-		// DOM target with the index captured at build time, so after the page's in-place patch a real drop can be
-		// silently dropped before onMove fires. Unfixable from the page — the primitive needs a keyed update; the
-		// page-side handling (key + target.index) is in place and pinned by the pure tests.
+	it("Q2b a pointer drop whose DOM target equals the row's stale build-time index is NOT swallowed", async () => {
+		// The primitive fix is CLDMV/rummage#1236 (rummage dev2 @ 66f77ec66): the drop's no-op gate and the
+		// announcements read the row's LIVE place from the DOM at event time. This test pins the page side:
+		// after an in-place patch, a pointer drop whose DOM target index equals the row's STALE build-time
+		// index is a REAL move and must land — the unfixed primitive swallowed exactly this (red-first proven
+		// against the unfixed tree, v5a3-drop-red.log). The drop announcement's TEXT resolution is rummage's
+		// own suite's pin; this test pins that an announcement fired.
+		const start = await storeOrder();
+		const mover = start[2]; // build-time index 2
+		const handle = () => rowLi(mover).querySelector(".hui-sortable__handle");
+		handle().dispatchEvent(new window.KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true }));
+		await until(async () => (await storeOrder()).indexOf(mover) === 1);
+		await until(() => domOrder().indexOf(mover) === 1);
+		clearRedrawFindings();
+		// The mover's live index is now 1; its build-time index is still 2. A drop whose DOM target is index 2
+		// (the bottom of the list) equals the STALE build index — the unfixed primitive's no-op gate swallowed
+		// this real move before onMove ever fired.
+		const list = page.querySelector(".hui-sortable");
+		expect(list, "the page's sortable list").toBeTruthy();
+		const items = [...list.querySelectorAll(":scope > .hui-sortable__item")];
+		// Geometry locate() reads: the list 0..1000 at x 0..300, each row 100 px tall at its DOM position.
+		list.getBoundingClientRect = () => ({ x: 0, y: 0, left: 0, top: 0, width: 300, height: 1000, right: 300, bottom: 1000, toJSON: () => {} });
+		items.forEach((row, i) => {
+			row.getBoundingClientRect = () => ({ x: 0, y: i * 100, left: 0, top: i * 100, width: 300, height: 100, right: 300, bottom: i * 100 + 100, toJSON: () => {} });
+		});
+		const beforeTexts = [...document.querySelectorAll(".hui-sortable__live")].map((n) => n.textContent);
+		// Drag the mover (its handle sits at its live y, 1 * 100 + 50) down to y 250 — past the second row's
+		// midpoint, so locate() reports target index 2 (the bottom).
+		handle().dispatchEvent(new window.MouseEvent("pointerdown", { bubbles: true, cancelable: true, button: 0, clientX: 100, clientY: 150 }));
+		handle().dispatchEvent(new window.MouseEvent("pointermove", { bubbles: true, cancelable: true, clientX: 100, clientY: 250 }));
+		document.dispatchEvent(new window.MouseEvent("pointerup", { bubbles: true, cancelable: true, clientX: 100, clientY: 250 }));
+		await until(async () => (await storeOrder()).indexOf(mover) === 2);
+		await until(() => domOrder().indexOf(mover) === 2);
+		const end = { store: await storeOrder(), dom: domOrder() };
+		// WHICH row moved: the drop moved the MOVER to the bottom — the other two never left their relative order.
+		expect(end.store, "a pointer drop after an in-place patch moves the right row — not swallowed").toEqual([...start.filter((n) => n !== mover), mover]);
+		expect(end.dom).toEqual(end.store);
+		await sleep(30); // the announcement writes its text in a frame
+		const afterTexts = [...document.querySelectorAll(".hui-sortable__live")].map((n) => n.textContent);
+		expect(afterTexts.length > beforeTexts.length || afterTexts.some((t, i) => t !== beforeTexts[i]), "the drop announces to the live region").toBe(true);
+		expect(await settledRedrawFindings(), "a pointer drop patches in place — no full redraw").toEqual([]);
 	});
 
 	it("Q3 a refused default pick shows on the picker (the mounted record banner)", async () => {
