@@ -122,8 +122,10 @@ describe("the views page follows its data and its keys (the r2 review's Q1–Q6)
 		// announcements read the row's LIVE place from the DOM at event time. This test pins the page side:
 		// after an in-place patch, a pointer drop whose DOM target index equals the row's STALE build-time
 		// index is a REAL move and must land — the unfixed primitive swallowed exactly this (red-first proven
-		// against the unfixed tree, v5a3-drop-red.log). The drop announcement's TEXT resolution is rummage's
-		// own suite's pin; this test pins that an announcement fired.
+		// against the unfixed tree, v5a3-drop-red3.log; the first two red attempts were green because the
+		// scenario could not distinguish a swallowed drop from a landed one — the red-first discipline caught
+		// both non-pinning shapes). The drop announcement's TEXT resolution is rummage's own suite's pin; this
+		// test pins that an announcement fired.
 		// The mover is the seed's third view ("public") BY NAME: its build-time index in the primitive (built at
 		// mount with the seed order) is 2. The earlier tests leave the order mutated (Q2 moved its own mover to
 		// the top), so the mover CANNOT be picked by current position — a red-first run caught exactly that
