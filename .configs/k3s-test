@@ -1,0 +1,12 @@
+# Every k3s-test run of this package installs through the umbrella pnpm workspace
+# (/srv/repos/tools/electron). Until L1 (the orchestrator's lockfile step) lands,
+# the umbrella lock does NOT carry the new dependencies — so installs are
+# UNFROZEN (the plan's §17.1), with the `...` closure filter pulling views'
+# whole workspace closure (the server, zones and wire at runtime; the store and
+# the sqlite driver for the composed suites):
+#
+#   pnpm install --no-frozen-lockfile --filter "@cldmv/digby-ext-views..."
+#
+# After L1 the same command becomes --frozen-lockfile. One filter — no extra
+# --filter on the command line — so the coverage gate passes with the package's
+# own install.

@@ -42,10 +42,8 @@ export function checkViews({ rows, defaultRow, publicRecursion, privateRanges, r
 	for (const row of Array.isArray(rows) ? rows : []) {
 		try {
 			normalized.push(normalizeStored(row));
+		// catch-exempt: the stored-row skip (§9.3, exemption 3) — a stored row that fails its shape rules is skipped with a BAD_STORED_VIEW warning and the rest of the views still compile.
 		} catch (err) {
-			// catch-exempt: the stored-row skip (§9.3, exemption 3) — one stored row that fails its shape rules is
-			// skipped with a BAD_STORED_VIEW warning carrying the rule's code; only a write outside validate can
-			// store one, and the rest of the views still compile.
 			warnings.push({ code: "BAD_STORED_VIEW", id: row?.id, rule: err?.code ?? "BAD_VIEW", message: `the stored view fails rule ${err?.code ?? "BAD_VIEW"} and is skipped` });
 		}
 	}
@@ -68,6 +66,9 @@ export function checkViews({ rows, defaultRow, publicRecursion, privateRanges, r
 	const kept = ordered.slice(0, VIEW_LIMIT);
 	for (const dropped of ordered.slice(VIEW_LIMIT)) warnings.push({ code: "TOO_MANY", id: dropped.id, message: "the row is outside the 64-view budget and is skipped" });
 	let total = kept.reduce((sum, row) => sum + entryCount(row), 0);
+	// The entry-budget drop is reachable from stored data: entryCount is sources × max(1, listeners), and
+	// normalizeStored caps sources (1024) and listeners (32) separately — one stored row can hold 32,768 entries,
+	// so three such rows (98,304) exceed ENTRY_LIMIT. The drop starts from the end and never takes the default.
 	while (total > ENTRY_LIMIT && kept.length > 1) {
 		const dropped = kept.pop(); // never the default: it sorts first
 		total -= entryCount(dropped);

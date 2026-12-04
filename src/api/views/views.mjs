@@ -5,16 +5,29 @@
  * through slothlet's `self` — never by raw import (a raw import is a SECOND
  * module instance outside composition).
  *
- * Storage: this scaffold wires the storage tiers. If you don't need
- * persistence, delete sql/ and the setupSettings call below — the
- * extension still works without them.
+ * Storage: the records live in the store (the manifest declares the `view` and
+ * `view-default` record types); sql/settings.mjs declares the two settings this
+ * package reads.
  */
 
+import { self } from "@cldmv/rummage/runtime";
 import { setupSettings } from "@cldmv/rummage/storage";
 import { settings as _settingsSchema } from "../../../sql/settings.mjs";
-// Uncomment when you have tables to query:
-// import { eq } from "@cldmv/rummage/storage";
-// import { someTable } from "../../../sql/schema.mjs";
+import { createTick } from "../../lib/tick.mjs";
+import { clearState, setSettingsReader, setTick } from "../../lib/state.mjs";
+
+/** The compile cadence (§6.1 step 5): the every-job is the fixed poll behind the pass; a dirty store compiles on the
+ * next poll after its writes commit. */
+const TICK_MS = 250;
+/** The scheduler job names — the harness fires them by name, and `deactivate` cancels both. */
+const BOOT_JOB = "digby-ext-views.compile.boot";
+const CHANGED_JOB = "digby-ext-views.compile.changed";
+
+/** This activation's teardown: the two subscriptions, this activation's two scheduler jobs, and the tick. */
+const _offs = [];
+let _bootJob = null;
+let _changedJob = null;
+let _tick = null;
 
 export const name = "views";
 
@@ -25,16 +38,80 @@ export function activate(context) {
 	// cross-extension call into our settings leaves.
 	setupSettings({ settings: _settingsSchema, scope: context.storage, extId: context.extId });
 
-	// Reading own settings (fast — the storage tier directly, no access check for self):
-	// const theme = await context.storage.settings.get("theme");
-	// Reading own custom tables:
-	// const rows = await context.storage.db.select().from(someTable).all();
+	// THE PERSISTED COMPILE, PINNED AT ACTIVATE (§6.1): every write to the `view`/`view-default` records is announced
+	// content-free on the framework bus after it commits; the pass reads the store, builds the classifier and pushes
+	// the frozen snapshot to the server (src/lib/compile-run.mjs, §6.4–§6.5). The pass runs from jobs registered HERE,
+	// at activate — NOT from a job a listener registers: a scheduler job registered inside a caller's flow is pinned to
+	// that caller for its whole lifetime (the host records the registration's verified caller — rummage#119). Activate
+	// runs with no verified caller, so both jobs are this package's own server work forever, and the push the job
+	// originates is attributed to this package — the `callers` grant on the server's snapshot.set leaf applies to it.
+	// The listener below only marks the tick dirty.
+	clearState();
+	const recordsQuery = self.host.records.query;
+	const recordsApply = self.host.records.apply;
+	const schedulerEvery = self.host.scheduler.every;
+	const schedulerOnce = self.host.scheduler.once;
+	// The push target: the server extension (manifest `requires: ["@cldmv/digby-ext-server"]`) is mounted and
+	// activated BEFORE this leaf runs. `self` is in-call-only — activate is a call, so this is the one place the
+	// capture resolves; the tick carries it into every push.
+	const push = self.server.snapshot.set;
+	// THE SETTINGS READER (§3.3): the passes read `privateRanges` and `publicRecursion` through
+	// `context.storage.settings.get` captured HERE — the jobs run with no verified caller, where
+	// `self.host.settings.get` would throw. One reader serves every path (§6.2).
+	const settingsGet = context.storage.settings.get;
+	setSettingsReader((name) => settingsGet(name));
 
-	// Register node-side commands here (the renderer reaches them via
-	// context.ext.invoke("views.<cmd>", …)). Track disposables on context.
-	// context.commands.register("views.hello", () => ({ ok: true }));
+	// The tick (§6.3): single flight, sequence numbers, the run steps (backoff → seed → pass → push), the fault
+	// recording and the 5 s backoff. The `compile` leaf awaits through it.
+	const tickState = createTick({
+		query: (type) => recordsQuery(type),
+		apply: (mutation) => recordsApply(mutation),
+		push,
+		readSetting: (name) => settingsGet(name)
+	});
+	_tick = tickState;
+	setTick(tickState);
+
+	// THE OWN-SETTINGS SUBSCRIPTION (§6.1 step 7): a `privateRanges` or `publicRecursion` change marks the tick
+	// dirty, so the next pass recompiles and re-pushes without a record write. The subscription is on the SLOTHLET
+	// bus (`self.slothlet.event`), which carries the host's `settings:changed:<owner>` emits; a package's own
+	// settings event is allowed to it without a manifest `subscribes` entry. `self` is in-call-only — both surfaces
+	// are captured at activate.
+	const settingsOwner = self.host.settings.owner();
+	const settingsOff = self.slothlet.event.on(`settings:changed:${settingsOwner}`, ({ key }) => {
+		if (key === "privateRanges" || key === "publicRecursion") tickState.markDirty();
+	});
+	if (typeof settingsOff === "function") _offs.push(settingsOff);
+
+	_changedJob = schedulerEvery(TICK_MS, tickState.run, { name: CHANGED_JOB });
+	_bootJob = schedulerOnce(0, tickState.run, { name: BOOT_JOB });
+
+	// The subscription is on the EXT-HOST BUS — `context.events.on` — because that is the bus the record apply's
+	// `data:changed` goes out on. The listener only marks the tick dirty for this package's own record types.
+	_offs.push(
+		context.events.on("data:changed", (frame) => {
+			if (frame?.type === "view" || frame?.type === "view-default") tickState.markDirty();
+		})
+	);
+
+	// The read commands (§8.3): the renderer reaches them via context.ext.invoke("views.<cmd>", …). Each handler is
+	// captured off `self.views` HERE — `self` is in-call-only, and a stored closure has none.
+	context.commands.register("views.classify", self.views.classify);
+	context.commands.register("views.check", self.views.check);
+	context.commands.register("views.status", self.views.status);
 }
 
 export function deactivate() {
-	// Tear down anything not auto-disposed.
+	// Tear down anything not auto-disposed: the two subscriptions and this activation's two jobs (the host
+	// scheduler is shared across extensions — its jobs are not cancelled at an extension's deactivate, only at host
+	// shutdown), and the tick itself: no run past this seeds, swaps or pushes, and a pending `compile()` waiter
+	// rejects (the V4a review's must-fix 3) — the slot is cleared with it.
+	while (_offs.length) _offs.pop()?.();
+	_bootJob?.cancel();
+	_bootJob = null;
+	_changedJob?.cancel();
+	_changedJob = null;
+	_tick?.stop();
+	_tick = null;
+	setTick(null);
 }
