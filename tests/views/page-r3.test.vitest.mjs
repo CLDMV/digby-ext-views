@@ -12,9 +12,9 @@
  */
 
 import { describe, expect, it } from "vitest";
-import { orderedRows, reorderWrites, EDITOR_WARNING_CODES } from "../../../src/view/views/page.mjs";
-import { validateDraft } from "../../../src/view/views/warnings.mjs";
-import { checkViews } from "../../../src/lib/check.mjs";
+import { orderedRows, reorderWrites, EDITOR_WARNING_CODES } from "../../src/view/views/page.mjs";
+import { validateDraft } from "../../src/view/views/warnings.mjs";
+import { checkViews } from "../../src/lib/check.mjs";
 
 const ROWS = [
 	{ id: "a", name: "lan", order: 10, match: { networks: [], sources: ["192.0.2.0/24"], listeners: [] } },
