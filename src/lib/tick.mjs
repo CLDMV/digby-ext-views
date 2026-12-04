@@ -48,7 +48,7 @@ class PushFailure extends Error {
  * @returns {{ run(): Promise, markDirty(): void, compile(): Promise<{ ok: boolean, version?: number }>, stop(): void, flags(): object }}
  *   — `run` always answers a promise (a skipped tick a resolved one)
  */
-export function createTick({ query, apply, push, readSetting, log = (message) => void (console.warn ?? console.error ?? console.log).call(console, `[digby-ext-views] ${message}`), now = () => Date.now() } = {}) {
+export function createTick({ query, apply, push, readSetting, announceStatus = () => {}, announceCheck = () => {}, log = (message) => void (console.warn ?? console.error ?? console.log).call(console, `[digby-ext-views] ${message}`), now = () => Date.now() } = {}) {
 	/** The sequence counter: one number per pass, taken when the pass starts (§6.3). */
 	let seqCounter = 0;
 	/** The highest sequence number that has swapped a snapshot. */
@@ -68,11 +68,17 @@ export function createTick({ query, apply, push, readSetting, log = (message) =>
 	/** How many passes have started — the single-flight probe reads it (the reviewer's P2). */
 	let passCount = 0;
 
-	const sync = () => setStatus({ ...statusNow(), dirty, seedPending, pushPending });
+	// §8.2: every status move announces view-status (content-free — the devices holding the type re-read); every
+	// finished pass announces view-check (swap or not: the store the check builds from may have moved either way).
+	const sync = () => {
+		setStatus({ ...statusNow(), dirty, seedPending, pushPending });
+		announceStatus();
+	};
 
 	const recordFault = (message, err) => {
 		const cause = err?.message ?? String(err);
 		setStatus({ ...statusNow(), lastFault: { message: `${message} — ${cause}`, at: new Date(now()).toISOString() } });
+		announceStatus();
 		log(`${message}: ${cause}`);
 	};
 
@@ -118,7 +124,10 @@ export function createTick({ query, apply, push, readSetting, log = (message) =>
 			}
 			return out;
 		} finally {
-			if (!stopped) sync(); // a stopped tick's flags belong to no activation — the re-activate cleared the state
+			if (!stopped) {
+				sync(); // a stopped tick's flags belong to no activation — the re-activate cleared the state
+				announceCheck(); // §8.2: after every pass, swap or not — the check's answer may have moved
+			}
 		}
 	}
 

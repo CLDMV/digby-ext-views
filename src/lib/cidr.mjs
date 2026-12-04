@@ -172,6 +172,25 @@ export function formatIPv6(value) {
 }
 
 /**
+ * Does this text parse as a CIDR (any family, canonical or not)? The NON-THROWING check the UI's inline validation
+ * uses (the r2 review's §9.3 note): an unparseable source text is a reported field message, never a thrown refusal —
+ * so the check is a predicate, not a try/catch probe at the call site.
+ * @param {unknown} text
+ * @returns {boolean}
+ */
+
+export function isCidrText(text) {
+	if (typeof text !== "string" || text.length === 0) return false;
+	try {
+		parseCidr(text);
+		return true;
+	// catch-exempt: the parser-refusal probe (§9.3 kind 4's family) — an unparseable source text is a reported field message, never a fault; the predicate exists to tell the two apart without a try/catch at every call site.
+	} catch {
+		return false;
+	}
+}
+
+/**
  * Parse one address-or-CIDR (§4.1): `"*"` is refused (normalization handles it before parsing), a `%zone` is
  * refused, host bits set below the prefix are refused (never masked — a typo must not silently widen a view), and
  * an IPv4-mapped IPv6 CIDR at /96 or more becomes the IPv4 CIDR with prefix − 96.

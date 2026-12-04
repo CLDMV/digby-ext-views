@@ -20,8 +20,10 @@
 import { statusNow } from "../../lib/state.mjs";
 
 /**
- * @returns {object} the status (§6.2)
+ * The `view-status` state read (§8.2): ONE object — the scope's one row, its id "status" — so the facade hands the
+ * page a single row to watch (the data-facade contract: a read may answer one object, which is the scope's one row).
+ * @returns {object} the status (§6.2) under the row id "status"
  */
 export default function status() {
-	return statusNow();
+	return { id: "status", ...statusNow() };
 }

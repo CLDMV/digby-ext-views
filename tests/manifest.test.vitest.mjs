@@ -49,7 +49,17 @@ describe("rummage.manifest.mjs (§8.2)", () => {
 		expect(manifest.emits).toBeUndefined();
 	});
 
-	it("declares no online command yet — views.remove arrives with V4b (§8.3)", () => {
-		expect(manifest.online).toBeUndefined();
+	it("declares the live state types the page watches (§8.2, §8.3): one row each, read through the owner's command", () => {
+		expect(manifest.state).toEqual({
+			"view-status": { scope: "org", read: "views.status" },
+			"view-check": { scope: "org", read: "views.check" }
+		});
+	});
+
+	it("declares the online operations — the answers only exist on the server (§8.2, §8.3)", () => {
+		expect(manifest.online).toEqual({
+			"views.remove": { reason: "Deletes a view and rewrites the zone records that use it" },
+			"views.classify": { reason: "Answers from the classifier compiled on the server" }
+		});
 	});
 });

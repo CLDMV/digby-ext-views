@@ -51,7 +51,22 @@ export default {
 		view: { scope: "org", title: "{name}", unique: ["name"] },
 		"view-default": { scope: "org", title: "default view", unique: ["key"] }
 	},
+	// THE LIVE STATE (§8.2, rummage's data-facade "Live server state"): the compile status and the check answer are
+	// not records — no history, nobody writes them from a device, they move on the server whenever the work does.
+	// Each read answers ONE object, the scope's one row, with the row id "status" / "check"; the owner announces
+	// with self.host.state.changed(type, { scopeId: "" }) — content-free — after every status move and after every
+	// pass, and the devices holding the types re-read (§8.3: the page queries before it watches, never polls).
+	state: {
+		"view-status": { scope: "org", read: "views.status" },
+		"view-check": { scope: "org", read: "views.check" }
+	},
 	// The record writes announce content-free on the framework bus (§6.1 step 6); the ext-host bus carries them to
 	// this listener. The own-settings event needs no entry here (§8.2 — a package's own settings event is allowed).
-	subscribes: ["data:changed"]
+	subscribes: ["data:changed"],
+	// THE ONLINE OPERATIONS (§8.2): their answers only exist on the server, so a device calls them through
+	// ctx.data.online — an offline call rejects at once with the standard offline state the action button renders.
+	online: {
+		"views.remove": { reason: "Deletes a view and rewrites the zone records that use it" },
+		"views.classify": { reason: "Answers from the classifier compiled on the server" }
+	}
 };

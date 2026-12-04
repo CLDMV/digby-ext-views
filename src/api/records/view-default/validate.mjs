@@ -37,7 +37,8 @@ export async function validate(mutation, current, by) {
 	// The refusal path itself (§9.3 rule b): a ViewError becomes an answer for the store, anything else is a fault
 	// and is rethrown unchanged; the handler always throws.
 	try {
-		return validateDefaultWrite(mutation, current, by, { rows, defaultRow, publicRecursion, privateRanges });
+		// The store's apply takes the verdict's `fields` — the normalized shape to write (as the view leaf above).
+		return { fields: validateDefaultWrite(mutation, current, by, { rows, defaultRow, publicRecursion, privateRanges }) };
 	} catch (err) {
 		throw toAnswer(err); // always throws
 	}

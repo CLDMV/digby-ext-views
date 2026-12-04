@@ -41,7 +41,11 @@ const EXEMPT = [
 	{ file: "tick.mjs", fn: "run", label: "the tick's rejection handler (§9.3, exemption 1) — a fault (a rejected read, a refused seed, a failed push) keeps the last good snapshot serving, re-marks dirty, records the fault and sets the 5 s backoff." },
 	{ file: "compile-run.mjs", fn: "compileViews", label: "the stored-row skip (§9.3, exemption 3) — a stored row that fails its shape rules is skipped with a BAD_STORED_VIEW warning and the rest of the views still compile." },
 	{ file: "check.mjs", fn: "checkViews", label: "the stored-row skip (§9.3, exemption 3) — a stored row that fails its shape rules is skipped with a BAD_STORED_VIEW warning and the rest of the views still compile." },
-	{ file: "cidr.mjs", fn: "parsePrivateTable", label: "the private-range entry skip (§9.3, exemption 4) — a table entry the parser refuses is skipped with a BAD_PRIVATE_RANGE warning and the rest of the table parses." }
+	{ file: "cidr.mjs", fn: "isCidrText", label: "the parser-refusal probe (§9.3 kind 4's family) — an unparseable source text is a reported field message, never a fault; the predicate exists to tell the two apart without a try/catch at every call site." },
+	{ file: "cidr.mjs", fn: "parsePrivateTable", label: "the private-range entry skip (§9.3, exemption 4) — a table entry the parser refuses is skipped with a BAD_PRIVATE_RANGE warning and the rest of the table parses." },
+	{ file: "main.mjs", fn: "moveRow", label: "the move writes' LOCAL rejection (§9.3 kind 5) — a page notice keyed by the code; the state stands, the chain stays alive; a server refusal never reaches a facade write (the row's record banner shows it)." },
+	{ file: "main.mjs", fn: "setDefault", label: "the default write's LOCAL rejection (§9.3 kind 5) — a page notice keyed by the code; a server refusal never reaches a facade write (the singleton's mounted record banner shows it)." },
+	{ file: "main.mjs", fn: "render", label: "the page's state reads (§9.3 kind 5) — a failed read renders the failure: the drawn state stands, the \"status unavailable\" notice shows and the kind-5 notice names the code; the next announcement repaints." }
 ];
 
 describe("the catch-sites gate (§9.3, §17.7)", () => {
