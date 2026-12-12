@@ -37,7 +37,7 @@
 		"@cldmv/digby-ext-zones": "workspace:*",
 		"@cldmv/rummage": "workspace:*",
 		"@cldmv/rummage-ext-store-driver-sqlite": "workspace:*",
-		"@cldmv/vitest-runner": "^2.0.0",
+		"@cldmv/vitest-runner": "^2.1.0",
 		"@vitest/coverage-v8": "^5.1.2",
 		"vitest": "^5.1.2"
 	}
