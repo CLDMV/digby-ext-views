@@ -1,12 +1,13 @@
 /**
+ *
  *	@Project: @cldmv/digby-ext-views
- *	@Filename: /src/lib/names.mjs
- *	@Date: 2026-12-01T00:00:00-08:00
+ *	@Filename: src/lib/names.mjs
+ *	@Date: 2026-12-01T03:55:19-08:00 (1796126119)
  *	@Author: Nate Corcoran <CLDMV>
  *	@Email: <Shinrai@users.noreply.github.com>
  *	-----
  *	@Last modified by: Nate Corcoran <CLDMV> (Shinrai@users.noreply.github.com)
- *	@Last modified time: 2026-12-01T00:00:00-08:00
+ *	@Last modified time: 2026-12-20T15:09:29-08:00 (1797808169)
  *	-----
  *	@Copyright: Copyright (c) 2013-2026 Catalyzed Motivation Inc. All rights reserved.
  *

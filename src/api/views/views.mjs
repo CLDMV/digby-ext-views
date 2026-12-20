@@ -1,3 +1,18 @@
+/**
+ *
+ *	@Project: @cldmv/digby-ext-views
+ *	@Filename: src/api/views/views.mjs
+ *	@Date: 2026-10-31T21:58:51-07:00 (1793509131)
+ *	@Author: Nate Corcoran <CLDMV>
+ *	@Email: <Shinrai@users.noreply.github.com>
+ *	-----
+ *	@Last modified by: Nate Corcoran <CLDMV> (Shinrai@users.noreply.github.com)
+ *	@Last modified time: 2026-12-20T15:09:28-08:00 (1797808168)
+ *	-----
+ *	@Copyright: Copyright (c) 2013-2026 Catalyzed Motivation Inc. All rights reserved.
+ *
+ */
+
 /*
  * @cldmv/digby-ext-views — the NODE half's root leaf. The ext-host mounts this package's
  * src/api tree at ext.<app>.views (filename-matches-folder flatten:
