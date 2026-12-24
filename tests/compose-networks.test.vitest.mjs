@@ -42,7 +42,7 @@ const outcome = (call) =>
 		(err) => ({ code: err?.code ?? String(err), value: null })
 	);
 
-describe("views.classify is open to networks alone (CLDMV/digby#19)", () => {
+describe("the views.classify leaf is open to networks alone (CLDMV/digby#19)", () => {
 	const view = "routers";
 	const standins = [writeStandin("@cldmv/digby-ext-networks"), writeStandin("@cldmv/digby-ext-other")];
 	let t;

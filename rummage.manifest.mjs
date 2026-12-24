@@ -58,7 +58,8 @@ export default {
 	// Which view names have been removed (CLDMV/digby#76): zones alone may ask, from its save's own action, so a record
 	// that names a removed view is refused. The entry is relative to this package's own mount (the slug), so "removed"
 	// opens views.removed. Not in `public`: every other caller is refused PERMISSION_DENIED by the host.
-	// `views.classify` (CLDMV/digby#19): of the other extensions, `networks` alone may ask which view an address belongs to
-	// (is the router in an inside view, is a second DNS server outside). Opened the same way as `removed`, and not in `public`.
+	// `views.classify` (CLDMV/digby#19): the leaf is opened to `networks` alone, which asks which view an address belongs to
+	// (is the router in an inside view, is a second DNS server outside). The same way as `removed`, and not in `public`.
+	// The grant covers the leaf only: the command of the same name (activate) answers the client and any extension.
 	callers: { removed: ["@cldmv/digby-ext-zones"], classify: ["@cldmv/digby-ext-networks"] }
 };
