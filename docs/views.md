@@ -29,6 +29,8 @@ that entered through the composed api — capture what a stored closure needs du
 
 What `context.extensions.get("views")` returns. Document each method.
 
+## Leaves open to one caller
+
 ### `removed(names)` (CLDMV/digby#76)
 
 Returns the names among `names` that have been removed: a deleted `view` record carries the name and no live one does. A removal leaves a tombstone that keeps its fields and is never pruned, so the answer holds until a view with that name is created again. A name that never existed is not returned. The leaf reads the store, never the compiled snapshot, and a failed read fails the call.
