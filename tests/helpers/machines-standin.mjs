@@ -19,9 +19,8 @@
  * leaf, which passes `list` on to views. The call runs as that package, which is what `callers` grants or refuses.
  */
 
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { RUNTIME_IMPORT } from "@cldmv/rummage/testing";
 import { writeStandin as writeAsking, removeStandin } from "./networks-standin.mjs";
 
 /**
@@ -30,9 +29,11 @@ import { writeStandin as writeAsking, removeStandin } from "./networks-standin.m
  * @returns {string}
  */
 export function writeStandin(packageName) {
-	const slug = packageName.slice("@cldmv/digby-ext-".length);
 	const dir = writeAsking(packageName);
-	writeFileSync(path.join(dir, "src", "api", slug, "list.mjs"), `import { self } from ${RUNTIME_IMPORT};\n\nexport default async function list() {\n\treturn self.views.list();\n}\n`);
+	const api = path.join(dir, "src", "api", packageName.slice("@cldmv/digby-ext-".length));
+	// The leaf text stays in one place: `list` passes its call on the way `snapshot` does, both without an argument.
+	const snapshot = readFileSync(path.join(api, "snapshot.mjs"), "utf8");
+	writeFileSync(path.join(api, "list.mjs"), snapshot.replaceAll("snapshot", "list"));
 	return dir;
 }
 
