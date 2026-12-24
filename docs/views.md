@@ -31,7 +31,7 @@ What `context.extensions.get("views")` returns. Document each method.
 
 ## Removing a view and zones (CLDMV/digby#94)
 
-A removal asks zones which zones use the view. If zones is not installed, the removal goes through. If zones is installed but gives no list (it is switched off, still starting or not running), the removal is refused with `ZONES_UNAVAILABLE` on `name` and nothing is written; switch zones on and remove the view again. A call to zones that fails also fails the removal, with that failure's own error. The default view is still refused `DEFAULT_DELETE` first. `check()` is only a report: with zones off it leaves out the warnings about zones that name a missing view.
+A removal asks zones which zones use the view. If zones is not installed, the removal goes through; a zones that rummage could not load at all (a broken manifest, a missing required extension) counts as not installed, because the host has no way to tell the two apart. If zones is installed but gives no list (it is switched off, still starting or not running), the removal is refused with `ZONES_UNAVAILABLE` on `name` and nothing is written; switch zones on and remove the view again. A call to zones that fails also fails the removal, with that failure's own error. The default view is still refused `DEFAULT_DELETE` first. `check()` is only a report: with zones off it leaves out the warnings about zones that name a missing view.
 
 ## Leaves open to one caller
 
