@@ -23,16 +23,7 @@
 import { self } from "@cldmv/rummage/runtime";
 import { toAnswer, validateViewWrite } from "../../../lib/rules.mjs";
 import { readSettingOf } from "../../../lib/state.mjs";
-
-/**
- * Whether zones is part of this app, running or not: its `zone` record type is declared from discovery on, also while
- * the extension is switched off or not mounted yet (CLDMV/digby#94). The owner is checked, because a type name is global.
- * @returns {Promise<boolean>}
- */
-async function zonesInstalled() {
-	const declared = await self.host.records.declared("zone");
-	return declared?.moduleID === "@cldmv/digby-ext-zones";
-}
+import { askZones } from "../../../lib/zones.mjs";
 
 /**
  * @param {{ op: string, recordType: string, id?: string, fields?: object, scopeId?: string, base?: object }} mutation
@@ -49,13 +40,12 @@ export async function validate(mutation, current, by) {
 	let references = null; // null = no answer from zones
 	let unanswered = false; // true = zones should have answered and did not: the removal is refused
 	if (mutation?.op === "delete" && current) {
-		const leaf = self.zones?.view?.references; // undefined when zones is not running or not installed
-		const listed = typeof leaf === "function" ? await leaf() : undefined;
-		if (Array.isArray(listed)) {
-			const entry = listed.find((candidate) => candidate.view === current.name);
+		// The leaf is undefined when zones is not running or not installed.
+		const asked = await askZones(self.zones?.view?.references, (type) => self.host.records.declared(type));
+		unanswered = asked.unanswered;
+		if (asked.references) {
+			const entry = asked.references.find((candidate) => candidate.view === current.name);
 			references = new Set([...(entry?.zones ?? []), ...(entry?.forwards ?? [])]); // zones ∪ forwards (§3.4)
-		} else {
-			unanswered = await zonesInstalled();
 		}
 	}
 	// The refusal path itself (§9.3 rule b): a ViewError becomes an answer for the store, anything else is a fault

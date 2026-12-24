@@ -28,11 +28,12 @@ import { buildClassifier, entryCount } from "./classifier.mjs";
 
 /**
  * Run the check over injected inputs.
- * @param {{ rows: object[], defaultRow: object|null, publicRecursion: boolean, privateRanges: unknown, references: Array<{ view: string, zones: string[], forwards: string[] }>|null }} input
- *   `references` is zones' `self.zones.view.references()` list (null when zones is not composed)
+ * @param {{ rows: object[], defaultRow: object|null, publicRecursion: boolean, privateRanges: unknown, references: Array<{ view: string, zones: string[], forwards: string[] }>|null, unanswered?: boolean }} input
+ *   `references` is zones' `self.zones.view.references()` list (null when zones gave none); `unanswered` is true when
+ *   zones is installed and gave none
  * @returns {{ ok: boolean, warnings: object[] }}
  */
-export function checkViews({ rows, defaultRow, publicRecursion, privateRanges, references }) {
+export function checkViews({ rows, defaultRow, publicRecursion, privateRanges, references, unanswered }) {
 	const warnings = [];
 	const { table: privateTable, warnings: tableWarnings } = parsePrivateTable(privateRanges);
 	warnings.push(...tableWarnings);
@@ -130,6 +131,11 @@ export function checkViews({ rows, defaultRow, publicRecursion, privateRanges, r
 				warnings.push({ code: "FORWARD_VIEW_NO_RECURSION", view: entry.view, zone, message: `zone "${zone}" forwards for view "${entry.view}", but the view has recursion off, so it never will` });
 			}
 		}
+	}
+
+	// An installed zones that gave no list leaves the reports above unmade, which must not read as "none found".
+	if (unanswered) {
+		warnings.push({ code: "ZONES_UNAVAILABLE", message: "zones gave no answer (it is switched off, not available in this app, blocked, or still starting), so the views that zones and forward zones name were not checked: a name with no view, or a forward zone for a view with recursion off, is not reported" });
 	}
 
 	// Slice 1 has no refusal-grade warning, so ok is always true (§9.2) — kept for the G13 operation shape.

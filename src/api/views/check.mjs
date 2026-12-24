@@ -15,14 +15,16 @@
 
 /**
  * @fileoverview Slothlet leaf — exposed at `ext.<app>.views.check` (CLDMV/digby#15 §8.1, §9.2): builds from the stored
- * rows without swapping, through the same steps as the pass, and answers `{ ok, warnings }`. When zones is composed
- * and its references leaf is callable, the store-reference reports join in; a DENIED references call fails the check
+ * rows without swapping, through the same steps as the pass, and answers `{ ok, warnings }`. When zones gives its
+ * references, the store-reference reports join in; an installed zones that gives none is the warning
+ * `ZONES_UNAVAILABLE` (CLDMV/digby#96). A DENIED references call fails the check
  * closed (the fault propagates — a check that cannot read its references does not guess).
  */
 
 import { self } from "@cldmv/rummage/runtime";
 import { checkViews } from "../../lib/check.mjs";
 import { readSettingOf } from "../../lib/state.mjs";
+import { askZones } from "../../lib/zones.mjs";
 
 /**
  * @returns {Promise<{ ok: boolean, warnings: object[] }>} every pass and build warning plus the operation-grade
@@ -34,7 +36,7 @@ export default async function check() {
 	const [defaultRow = null] = await self.host.records.query("view-default");
 	const publicRecursion = (await readSettingOf("publicRecursion")) === true;
 	const privateRanges = await readSettingOf("privateRanges");
-	const leaf = self.zones?.view?.references; // undefined when zones is not composed
-	const references = typeof leaf === "function" ? await leaf() : null;
-	return checkViews({ rows, defaultRow, publicRecursion, privateRanges, references });
+	// The leaf is undefined when zones is not running or not installed.
+	const { references, unanswered } = await askZones(self.zones?.view?.references, (type) => self.host.records.declared(type));
+	return checkViews({ rows, defaultRow, publicRecursion, privateRanges, references, unanswered });
 }
