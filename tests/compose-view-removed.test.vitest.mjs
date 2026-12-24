@@ -155,6 +155,7 @@ const reachedOr = async (hold, run, what) => {
 /**
  * Order 1, the save waits: the removal's delete is written and held with its transaction open, the save starts and
  * queues at the write gate, then the removal commits.
+ * (`gate.queued` counts every queued statement, a compile pass included: the outcomes hold either way.)
  */
 async function waited(view, save) {
 	const removal = holdWrite(view.id, "after");
