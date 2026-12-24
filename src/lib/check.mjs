@@ -135,7 +135,7 @@ export function checkViews({ rows, defaultRow, publicRecursion, privateRanges, r
 
 	// An installed zones that gave no list leaves the reports above unmade, which must not read as "none found".
 	if (unanswered) {
-		warnings.push({ code: "ZONES_UNAVAILABLE", message: "zones gave no answer (it is switched off, not available in this app, blocked, or still starting), so the views that zones and forward zones name were not checked: a name with no view, or a forward zone for a view with recursion off, is not reported" });
+		warnings.push({ code: "ZONES_UNAVAILABLE", message: "zones gave no answer (it is switched off, not available in this app, blocked, or still starting), so the views that zones and forward zones name were not checked: a name with no view, or a forward zone for a view with recursion off, is not reported. Run the check again once zones is running" });
 	}
 
 	// Slice 1 has no refusal-grade warning, so ok is always true (§9.2) — kept for the G13 operation shape.

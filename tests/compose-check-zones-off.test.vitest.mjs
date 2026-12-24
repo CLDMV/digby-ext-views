@@ -15,8 +15,8 @@
 
 /**
  * @fileoverview `check()` while zones cannot answer (CLDMV/digby#96), with the real zones composed beside the real
- * server, sqlite and transactions. A record and a forward zone name views that do not exist and another forwards for a
- * view with recursion off, so the check has something to report when zones answers. With no list from zones it must say
+ * server, sqlite and transactions. A record names a view that does not exist and a forward zone forwards for a view
+ * with recursion off, so the check has something to report when zones answers. With no list from zones it must say
  * that this part was not checked, and keep every other warning.
  */
 
@@ -93,6 +93,7 @@ describe("check() while zones cannot answer (CLDMV/digby#96)", () => {
 		const message = off.warnings.find((warning) => warning.code === "ZONES_UNAVAILABLE")?.message ?? "";
 		expect(message).toContain("zones gave no answer (it is switched off, not available in this app, blocked, or still starting)");
 		expect(message).toContain("the views that zones and forward zones name were not checked");
+		expect(message).toContain("Run the check again once zones is running");
 	}, 60_000);
 
 	it("row 4: zones answers something that is not a list — ZONES_UNAVAILABLE", async () => {
