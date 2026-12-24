@@ -83,7 +83,7 @@ const outcome = (run) =>
 		(value) => ({ is: value.status, field: null }),
 		(err) => ({ is: err?.code ?? String(err), field: err?.field ?? null })
 	);
-const restarts = () => t.actions.stats().tx.restarts;
+const restarts = async () => (await t.actions.stats()).tx.restarts;
 
 /** A view nothing uses yet. */
 async function makeView(prefix) {
@@ -115,13 +115,15 @@ function holdWrite(id, at) {
 						if (args[0]?.id !== id) return member.apply(target, args);
 						hold.attempts++;
 						if (hold.held) return member.apply(target, args);
-						hold.held = true;
 						if (at === "before") {
+							hold.held = true;
 							hold.reached.resolve("held");
 							await hold.go.promise;
 							return member.apply(target, args);
 						}
+						// An attempt that the gate sends back (data changed since its first read) throws here and is not the held one.
 						const value = await member.apply(target, args);
+						hold.held = true;
 						hold.reached.resolve("held");
 						await hold.go.promise;
 						return value;
@@ -172,13 +174,13 @@ async function waited(view, save) {
  */
 async function restarted(view, save, saveId) {
 	const hold = holdWrite(saveId, "before");
-	const before = restarts();
+	const before = await restarts();
 	const saved = outcome(save());
 	await reachedOr(hold, saved, "the save reached its held write");
 	const removal = await outcome(removeView(view));
 	hold.go.resolve();
 	const save_ = await saved;
-	return { removal, save: save_, attempts: hold.attempts, restarted: restarts() - before >= 1 };
+	return { removal, save: save_, attempts: hold.attempts, restarted: (await restarts()) - before >= 1 };
 }
 
 const rrsetCreate = (zone, host, view, address = "10.0.10.5") => {
