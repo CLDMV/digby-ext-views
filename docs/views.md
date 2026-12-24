@@ -37,6 +37,16 @@ Returns the names among `names` that have been removed: a deleted `view` record 
 
 Only `@cldmv/digby-ext-zones` may call it (`callers: { removed: [...] }` in the manifest; it is not in `public`). Zones calls it inside a save's own action for the view names the save adds, and refuses the save with `VIEW_REMOVED` when one was removed. With views not installed or switched off there is no leaf and zones saves as before.
 
+### `classify(what)` (CLDMV/digby#19)
+
+Says which view an address belongs to. It answers two questions for `networks`: is the router in an inside view, and is a second DNS server outside.
+
+`what` is `{ client, listener }`: `client` is the address as text or as 4 or 16 octets, and `listener` is a listener name or null (null sees only the views tied to no listener). The answer is `{ view, recursion, internal, isLan, matched: { by, source, listener }, shadowed, version }`, where `version` is that of the compiled snapshot it was read from.
+
+It refuses with `NOT_COMPILED` before the first compile, `BAD_ADDRESS` for a client that isn't an address and `BAD_LISTENER` for a listener that isn't a name or null.
+
+Only `@cldmv/digby-ext-networks` may call it (`callers: { classify: [...] }` in the manifest; it is not in `public`). It isn't the hot path: the server classifies each query with the function in the snapshot pushed to it, and never calls this leaf.
+
 ## Commands
 
 `manifest.contributes.commands` — list each id + what it does.
