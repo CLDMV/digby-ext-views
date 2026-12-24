@@ -25,6 +25,7 @@
 
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { composeTestHost } from "@cldmv/rummage/testing";
+import { self } from "@cldmv/rummage/runtime";
 import { UUID } from "@cldmv/rummage/uuid";
 import { storeDir, sqliteDir, serverDir, zonesDir, seedFixture, SOA, ANN, ACTIONS } from "./helpers/compose.mjs";
 
@@ -266,4 +267,126 @@ describe("a record saved while its view is removed is refused VIEW_REMOVED (CLDM
 			expect({ is: out.save.is, field: out.save.field, stored: zoneNamed(zone.name) !== null, restarted: out.restarted }).toEqual({ is: "VIEW_REMOVED", field: list, stored: false, restarted: true });
 		}, 60_000);
 	}
+});
+
+describe("the orders the check does not change, and what stays accepted (CLDMV/digby#76)", () => {
+	it("row 6: the save has written and the removal queues behind it — the save is stored and the delete is VIEW_IN_USE", async () => {
+		const view = await makeView("kept");
+		const { id, mutation } = rrsetCreate("example.com.", "r6", view.name);
+		const hold = holdWrite(id, "after");
+		const saved = outcome(apply(mutation));
+		await reachedOr(hold, saved, "the save reached its held write");
+		const queuedBefore = t.storage.actionTags().gate.queued;
+		const removed = outcome(removeView(view));
+		await until(() => t.storage.actionTags().gate.queued - queuedBefore, 1, "the removal to queue at the write gate");
+		hold.go.resolve();
+		const [save, removal] = await Promise.all([saved, removed]);
+		expect({ save: save.is, stored: rrsetOf(id) !== null, removal: removal.is, field: removal.field, live: (await viewNames()).includes(view.name) }).toEqual({
+			save: "applied",
+			stored: true,
+			removal: "VIEW_IN_USE",
+			field: "name",
+			live: true
+		});
+	}, 60_000);
+
+	it("row 7: the removal has read and the save commits first — the removal starts again and is VIEW_IN_USE", async () => {
+		const view = await makeView("kept");
+		const hold = holdWrite(view.id, "before");
+		const before = await restarts();
+		const removed = outcome(removeView(view));
+		await reachedOr(hold, removed, "the removal reached its held write");
+		const { id, mutation } = rrsetCreate("example.com.", "r7", view.name);
+		const save = await outcome(apply(mutation));
+		hold.go.resolve();
+		const removal = await removed;
+		expect({
+			save: save.is,
+			stored: rrsetOf(id) !== null,
+			removal: removal.is,
+			field: removal.field,
+			attempts: hold.attempts,
+			restarted: (await restarts()) - before >= 1,
+			live: (await viewNames()).includes(view.name)
+		}).toEqual({ save: "applied", stored: true, removal: "VIEW_IN_USE", field: "name", attempts: 1, restarted: true, live: true });
+	}, 60_000);
+
+	/** A record left in a removed view: the in-use report is blinded for the one delete, which a removal could not otherwise get past. */
+	async function leftInRemovedView(host) {
+		const view = await makeView("left");
+		const { id, mutation } = rrsetCreate("example.com.", host, view.name);
+		expect((await apply(mutation)).status).toBe("applied");
+		const off = t.fault("zones.view.references", { answer: () => [] });
+		try {
+			expect((await removeView(view)).status).toBe("tombstoned");
+		} finally {
+			off();
+		}
+		expect(await viewNames()).not.toContain(view.name);
+		return { view, id };
+	}
+
+	it("row 8: a record already in a removed view can have its TTL edited, move to a live view, and be deleted", async () => {
+		const live = await makeView("stay");
+		const edit = await leftInRemovedView("r8a");
+		const move = await leftInRemovedView("r8b");
+		const drop = await leftInRemovedView("r8c");
+		const ttl = await apply({ recordType: "rrset", op: "update", id: edit.id, fields: { ttl: 60 } });
+		const moved = await apply({ recordType: "rrset", op: "update", id: move.id, fields: { view: live.name } });
+		const deleted = await apply({ recordType: "rrset", op: "delete", id: drop.id });
+		expect({ ttl: ttl.status, kept: rrsetOf(edit.id)?.view, moved: moved.status, now: rrsetOf(move.id)?.view, deleted: deleted.status, gone: rrsetOf(drop.id) }).toEqual({
+			ttl: "applied",
+			kept: edit.view.name,
+			moved: "applied",
+			now: live.name,
+			deleted: "tombstoned",
+			gone: null
+		});
+	}, 60_000);
+
+	it("row 9: a name that never existed is accepted, and so is a name removed and created again", async () => {
+		const never = rrsetCreate("example.com.", "r9a", "never-existed");
+		const first = await makeView("again");
+		expect((await removeView(first)).status).toBe("tombstoned");
+		const id = uuid();
+		await apply({ recordType: "view", op: "create", id, fields: { name: first.name, order: 450, match: { sources: [], listeners: [], networks: [] }, recursion: false, internal: false, transfers: false, blocking: null, description: null } });
+		const again = rrsetCreate("example.com.", "r9b", first.name);
+		const never_ = await apply(never.mutation);
+		const again_ = await apply(again.mutation);
+		expect({ never: never_.status, again: again_.status, stored: [rrsetOf(never.id) !== null, rrsetOf(again.id) !== null] }).toEqual({ never: "applied", again: "applied", stored: [true, true] });
+	}, 60_000);
+
+	it("row 9: with views switched off, a removed name is accepted as before", async () => {
+		const view = await makeView("off");
+		expect((await removeView(view)).status).toBe("tombstoned");
+		const id = t.hostEvents
+			.filter((event) => event.event === "ext:activated")
+			.map((event) => event.payload?.id)
+			.find((name) => /(^|\.)views$/.test(name ?? ""));
+		expect(id, "the id views activated under").toBeTypeOf("string");
+		const { id: rid, mutation } = rrsetCreate("example.com.", "r9c", view.name);
+		expect((await t.setEnabled(id, false)).ok).toBe(true);
+		try {
+			expect((await apply(mutation)).status).toBe("applied");
+		} finally {
+			expect((await t.setEnabled(id, true)).ok).toBe(true);
+		}
+		expect(rrsetOf(rid) !== null).toBe(true);
+	}, 60_000);
+
+	it("row 10: t.fault on views.removed makes the save fail as a fault, and nothing is stored", async () => {
+		const view = await makeView("fine");
+		const { id, mutation } = rrsetCreate("example.com.", "r10", view.name);
+		const off = t.fault("views.removed", { throw: new TypeError("the removed leaf is broken"), when: (_args, { caller }) => caller === "@cldmv/digby-ext-zones" });
+		try {
+			const out = await outcome(apply(mutation));
+			expect({ refused: out.is === "VIEW_REMOVED", failed: out.is !== "applied", stored: rrsetOf(id) !== null }).toEqual({ refused: false, failed: true, stored: false });
+		} finally {
+			off();
+		}
+	}, 60_000);
+
+	it("row 11: another extension calling views.removed is refused PERMISSION_DENIED — the leaf is open to zones alone", async () => {
+		await expect(t.run(() => self.views.removed(["lan"]))).rejects.toMatchObject({ code: "PERMISSION_DENIED" });
+	}, 60_000);
 });
