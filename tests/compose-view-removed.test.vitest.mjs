@@ -2,18 +2,16 @@
  *
  *	@Project: @cldmv/digby-ext-views
  *	@Filename: tests/compose-view-removed.test.vitest.mjs
- *	@Date: 2026-12-01T05:20:08-08:00 (1796131208)
+ *	@Date: 2026-12-23T16:25:22-08:00 (1798071922)
  *	@Author: Nate Corcoran <CLDMV>
  *	@Email: <Shinrai@users.noreply.github.com>
  *	-----
  *	@Last modified by: Nate Corcoran <CLDMV> (Shinrai@users.noreply.github.com)
- *	@Last modified time: 2026-12-20T15:09:30-08:00 (1797808170)
+ *	@Last modified time: 2026-12-23T16:25:22-08:00 (1798071922)
  *	-----
  *	@Copyright: Copyright (c) 2013-2026 Catalyzed Motivation Inc. All rights reserved.
  *
  */
-
-/**
 
 /**
  * @fileoverview A record saved while its view is being removed (CLDMV/digby#76). The real zones is composed with the
@@ -327,18 +325,18 @@ describe("the orders the check does not change, and what stays accepted (CLDMV/d
 	}
 
 	it("row 8: a record already in a removed view can have its TTL edited, move to a live view, and be deleted", async () => {
-		const live = await makeView("stay");
+		const stay = await makeView("stay");
 		const edit = await leftInRemovedView("r8a");
 		const move = await leftInRemovedView("r8b");
 		const drop = await leftInRemovedView("r8c");
 		const ttl = await apply({ recordType: "rrset", op: "update", id: edit.id, fields: { ttl: 60 } });
-		const moved = await apply({ recordType: "rrset", op: "update", id: move.id, fields: { view: live.name } });
+		const moved = await apply({ recordType: "rrset", op: "update", id: move.id, fields: { view: stay.name } });
 		const deleted = await apply({ recordType: "rrset", op: "delete", id: drop.id });
 		expect({ ttl: ttl.status, kept: rrsetOf(edit.id)?.view, moved: moved.status, now: rrsetOf(move.id)?.view, deleted: deleted.status, gone: rrsetOf(drop.id) }).toEqual({
 			ttl: "applied",
 			kept: edit.view.name,
 			moved: "applied",
-			now: live.name,
+			now: stay.name,
 			deleted: "tombstoned",
 			gone: null
 		});
