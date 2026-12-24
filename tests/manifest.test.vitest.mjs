@@ -45,7 +45,7 @@ describe("rummage.manifest.mjs (§8.2)", () => {
 		expect(manifest.subscribes).toEqual(["data:changed"]);
 	});
 
-	it("publishes nothing: no public list and no emits — the grants bind views as a caller, never as a callee", () => {
+	it("publishes nothing: no public list and no emits — only zones may call `views.removed`", () => {
 		expect(manifest.public).toBeUndefined();
 		expect(manifest.emits).toBeUndefined();
 	});

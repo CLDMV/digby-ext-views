@@ -54,5 +54,9 @@ export default {
 	},
 	// The record writes announce content-free on the framework bus (§6.1 step 6); the ext-host bus carries them to
 	// this listener. The own-settings event needs no entry here (§8.2 — a package's own settings event is allowed).
-	subscribes: ["data:changed"]
+	subscribes: ["data:changed"],
+	// Which view names have been removed (CLDMV/digby#76): zones alone may ask, from its save's own action, so a record
+	// that names a removed view is refused. The entry is relative to this package's own mount (the slug), so "removed"
+	// opens views.removed. Not in `public`: every other caller is refused PERMISSION_DENIED by the host.
+	callers: { removed: ["@cldmv/digby-ext-zones"] }
 };
