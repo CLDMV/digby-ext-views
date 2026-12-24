@@ -61,5 +61,7 @@ export default {
 	// `views.classify` (CLDMV/digby#19): the leaf is opened to `networks` alone, which asks which view an address belongs to
 	// (is the router in an inside view, is a second DNS server outside). The same way as `removed`, and not in `public`.
 	// The grant covers the leaf only: the command of the same name (activate) answers the client and any extension.
-	callers: { removed: ["@cldmv/digby-ext-zones"], classify: ["@cldmv/digby-ext-networks"] }
+	// `views.list` (CLDMV/digby#22): the leaf is opened to `machines`, which writes device names into views and has to know
+	// which views exist and which one is the default. It gets the whole answer. Not in `public`.
+	callers: { removed: ["@cldmv/digby-ext-zones"], classify: ["@cldmv/digby-ext-networks"], list: ["@cldmv/digby-ext-machines"] }
 };
