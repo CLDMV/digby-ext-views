@@ -55,7 +55,11 @@ describe("views.classify is open to networks alone (CLDMV/digby#19)", () => {
 			id: UUID.TB().toString(),
 			fields: { name: view, order: 500, match: { sources: ["10.0.10.0/24"], listeners: [], networks: [] }, recursion: false, internal: false, transfers: false, blocking: null, description: null }
 		});
-		await t.scheduler.run("digby-ext-views.compile.boot");
+		// Not the boot job: its own 0 ms timer can fire during the write above, before or without the view. `compile`
+		// waits for a pass that starts after this call, so the view is in the snapshot whichever ran first.
+		const compiled = t.api.views.compile();
+		await t.scheduler.run("digby-ext-views.compile.changed");
+		await compiled;
 	}, 300_000);
 	afterAll(async () => {
 		await t?.close();

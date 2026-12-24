@@ -43,9 +43,9 @@ Says which view an address belongs to. It answers two questions for `networks`: 
 
 `what` is `{ client, listener }`: `client` is the address as text or as 4 or 16 octets, and `listener` is a listener name or null (null sees only the views tied to no listener). The answer is `{ view, recursion, internal, isLan, matched: { by, source, listener }, shadowed, version }`, where `version` is that of the compiled snapshot it was read from.
 
-It refuses with `NOT_COMPILED` before the first compile, `BAD_ADDRESS` for a client that isn't an address and `BAD_LISTENER` for a listener that isn't a name or null.
+It refuses with `NOT_COMPILED` before the first compile, `BAD_ADDRESS` for a client that isn't an address and `BAD_LISTENER` for a listener that is neither a string nor null.
 
-Only `@cldmv/digby-ext-networks` may call it (`callers: { classify: [...] }` in the manifest; it is not in `public`). It isn't the hot path: the server classifies each query with the function in the snapshot pushed to it, and never calls this leaf.
+Of the other extensions, only `@cldmv/digby-ext-networks` may call it (`callers: { classify: [...] }` in the manifest; it is not in `public`). It is also registered as the `views.classify` command, which the renderer can invoke. It isn't the hot path: the server classifies each query with the function in the snapshot pushed to it, and never calls this leaf.
 
 ## Commands
 
