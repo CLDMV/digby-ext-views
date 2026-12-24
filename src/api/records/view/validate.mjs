@@ -25,6 +25,16 @@ import { toAnswer, validateViewWrite } from "../../../lib/rules.mjs";
 import { readSettingOf } from "../../../lib/state.mjs";
 
 /**
+ * Whether zones is part of this app, running or not: its `zone` record type is declared from discovery on, also while
+ * the extension is switched off or not mounted yet (CLDMV/digby#94). The owner is checked, because a type name is global.
+ * @returns {Promise<boolean>}
+ */
+async function zonesInstalled() {
+	const declared = await self.host.records.declared("zone");
+	return declared?.moduleID === "@cldmv/digby-ext-zones";
+}
+
+/**
  * @param {{ op: string, recordType: string, id?: string, fields?: object, scopeId?: string, base?: object }} mutation
  * @param {object|null} current - the current flattened row (null on create)
  * @param {{ caller: object|null, module: string|null }} by
@@ -36,18 +46,22 @@ export async function validate(mutation, current, by) {
 	const [defaultRow = null] = await self.host.records.query("view-default");
 	const publicRecursion = (await readSettingOf("publicRecursion")) === true;
 	const privateRanges = await readSettingOf("privateRanges"); // raw; the rules parse it as the compile does (§4.5)
-	let references = null; // null = zones not composed
+	let references = null; // null = no answer from zones
+	let unanswered = false; // true = zones should have answered and did not: the removal is refused
 	if (mutation?.op === "delete" && current) {
-		const leaf = self.zones?.view?.references; // undefined when zones is not composed
-		if (typeof leaf === "function") {
-			const entry = (await leaf()).find((candidate) => candidate.view === current.name);
+		const leaf = self.zones?.view?.references; // undefined when zones is not running or not installed
+		const listed = typeof leaf === "function" ? await leaf() : undefined;
+		if (Array.isArray(listed)) {
+			const entry = listed.find((candidate) => candidate.view === current.name);
 			references = new Set([...(entry?.zones ?? []), ...(entry?.forwards ?? [])]); // zones ∪ forwards (§3.4)
+		} else {
+			unanswered = await zonesInstalled();
 		}
 	}
 	// The refusal path itself (§9.3 rule b): a ViewError becomes an answer for the store, anything else is a fault
 	// and is rethrown unchanged; the handler always throws.
 	try {
-		return validateViewWrite(mutation, current, by, { rows, defaultRow, publicRecursion, privateRanges, references });
+		return validateViewWrite(mutation, current, by, { rows, defaultRow, publicRecursion, privateRanges, references, unanswered });
 	} catch (err) {
 		throw toAnswer(err); // always throws
 	}

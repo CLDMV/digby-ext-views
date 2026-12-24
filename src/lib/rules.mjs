@@ -44,6 +44,7 @@ const FIELD = {
 	VIEW_LIMIT: "name",
 	DEFAULT_DELETE: "name",
 	VIEW_IN_USE: "name",
+	ZONES_UNAVAILABLE: "name",
 	BAD_ORDER: "order",
 	BAD_VIEW: "match",
 	BAD_CIDR: "match",
@@ -88,9 +89,10 @@ function nextOrder(rows) {
  * @param {{ op: "create"|"update"|"delete", fields?: object, id?: string }} mutation
  * @param {object|null} current - the stored row for an update or a delete
  * @param {unknown} by - the writer's module identity; ignored
- * @param {{ rows: object[], defaultRow: object|null, publicRecursion: boolean, privateRanges: unknown, references: Set<string>|number|null }} deps
+ * @param {{ rows: object[], defaultRow: object|null, publicRecursion: boolean, privateRanges: unknown, references: Set<string>|number|null, unanswered?: boolean }} deps
  *   the reads the validate leaf made: the live rows, the singleton, the switch, the raw private-range value, and
- *   `|zones ∪ forwards|` for the view on a delete (null when zones is not composed)
+ *   `|zones ∪ forwards|` for the view on a delete (null when zones did not answer), and `unanswered`, true when zones
+ *   is installed and did not answer
  * @returns {object|null} the normalized fields to write, or null for a delete
  * @throws {ViewError} the first rule the write breaks
  */
@@ -290,10 +292,11 @@ export function validateViewWrite(mutation, current, by, deps) {
 
 /**
  * The delete rules: VR-22 (the default view cannot be deleted) and VR-23 (a view zones reference cannot be
- * deleted by a plain record delete — the message gives the count only).
+ * deleted by a plain record delete — the message gives the count only). When zones is installed but gave no answer,
+ * nothing says the view is unused, so the delete is refused (CLDMV/digby#94).
  * @param {{ op: "delete", id?: string }} mutation
  * @param {object|null} current
- * @param {{ defaultRow: object|null, references: Set<string>|number|null }} deps
+ * @param {{ defaultRow: object|null, references: Set<string>|number|null, unanswered?: boolean }} deps
  * @returns {void}
  */
 function validateDelete(mutation, current, deps) {
@@ -302,6 +305,9 @@ function validateDelete(mutation, current, deps) {
 	}
 	if (deps?.defaultRow?.view === current.name) {
 		throw new ViewError("DEFAULT_DELETE", `"${current.name}" is the default view — point the default at another view first`, { field: "name", view: current.name });
+	}
+	if (deps?.unanswered) {
+		throw new ViewError("ZONES_UNAVAILABLE", `"${current.name}" cannot be removed now: zones gave no answer (it is switched off, still starting or failing), so whether a zone uses this view is not known. Switch zones on, then remove the view again`, { field: "name", view: current.name });
 	}
 	const refs = deps?.references;
 	const count = refs instanceof Set ? refs.size : typeof refs === "number" ? refs : 0;

@@ -37,6 +37,7 @@ export const ViewErrorCode = Object.freeze({
 	VIEW_LIMIT: "VIEW_LIMIT", // a create when 64 live views exist (VR-19)
 	DEFAULT_DELETE: "DEFAULT_DELETE", // the view the singleton names cannot be deleted (VR-22)
 	VIEW_IN_USE: "VIEW_IN_USE", // a view zones reference cannot be deleted by a plain delete (VR-23)
+	ZONES_UNAVAILABLE: "ZONES_UNAVAILABLE", // a delete while zones is installed but gives no answer (CLDMV/digby#94)
 	// The shape (VR-6 .. VR-18, VR-20)
 	BAD_ORDER: "BAD_ORDER", // order is not an integer 0..1_000_000 (VR-6)
 	BAD_VIEW: "BAD_VIEW", // match is not a plain object, or its arrays are not arrays (VR-7)
