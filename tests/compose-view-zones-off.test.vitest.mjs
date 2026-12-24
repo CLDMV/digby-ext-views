@@ -111,7 +111,7 @@ describe("removing a view while zones cannot answer (CLDMV/digby#94)", () => {
 		expect(stored(view.id).live).toBe(false);
 	}, 60_000);
 
-	it("row 3: the message names the view, says why and says to switch zones on", async () => {
+	it("row 3: the message names the view, says why and says what to do", async () => {
 		const view = await makeView("message");
 		const message = await zonesOff(() =>
 			apply(removal(view)).then(
@@ -121,7 +121,7 @@ describe("removing a view while zones cannot answer (CLDMV/digby#94)", () => {
 		);
 		expect(message).toContain(`"${view.name}" cannot be removed now`);
 		expect(message).toContain("zones gave no answer");
-		expect(message).toContain("Switch zones on, then remove the view again");
+		expect(message).toContain("If zones is switched off, switch it on; remove the view again once zones is running");
 	}, 60_000);
 
 	it("row 4: zones switched off — a batch that removes a view writes none of its items", async () => {

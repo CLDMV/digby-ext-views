@@ -307,7 +307,7 @@ function validateDelete(mutation, current, deps) {
 		throw new ViewError("DEFAULT_DELETE", `"${current.name}" is the default view — point the default at another view first`, { field: "name", view: current.name });
 	}
 	if (deps?.unanswered) {
-		throw new ViewError("ZONES_UNAVAILABLE", `"${current.name}" cannot be removed now: zones gave no answer (it is switched off, still starting or failing), so whether a zone uses this view is not known. Switch zones on, then remove the view again`, { field: "name", view: current.name });
+		throw new ViewError("ZONES_UNAVAILABLE", `"${current.name}" cannot be removed now: zones gave no answer (it is switched off, not available in this app, blocked, or still starting), so whether a zone uses this view is not known. If zones is switched off, switch it on; remove the view again once zones is running`, { field: "name", view: current.name });
 	}
 	const refs = deps?.references;
 	const count = refs instanceof Set ? refs.size : typeof refs === "number" ? refs : 0;
