@@ -22,7 +22,8 @@
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { composeTestHost } from "@cldmv/rummage/testing";
-import { storeDir, sqliteDir, serverDir, zonesDir, seedFixture, SOA, ACTIONS } from "./helpers/compose.mjs";
+import { UUID } from "@cldmv/rummage/uuid";
+import { storeDir, sqliteDir, serverDir, zonesDir, seedFixture, SOA, ANN, ACTIONS } from "./helpers/compose.mjs";
 
 const A = 1;
 const ZONE_CODES = ["DANGLING_ZONE_VIEW", "FORWARD_VIEW_NO_RECURSION"];
@@ -43,6 +44,9 @@ beforeAll(async () => {
 		}
 	});
 	await t.scheduler.run("digby-ext-views.compile.boot");
+	// A view with no source is reported by the check on its own (UNREACHABLE_VIEW), so there is a warning to keep.
+	const fields = { name: "draft", order: 500, match: { sources: [], listeners: [], networks: [] }, recursion: false, internal: false, transfers: false, blocking: null, description: null };
+	await t.as(ANN).invoke("records.apply", { opId: UUID.TB().toString(), recordType: "view", op: "create", id: UUID.TB().toString(), fields });
 	const set = async (record) => expect((await t.api.zones.record.set(record)).status).toBe("applied");
 	await set({ name: "example.com.", kind: "primary", soa: SOA, defaultTtl: 3600 });
 	await set({ zone: "example.com.", name: "ghost.example.com.", type: A, view: "ghost-tag", records: [{ address: "10.0.10.11" }] });
@@ -78,6 +82,7 @@ describe("check() while zones cannot answer (CLDMV/digby#96)", () => {
 
 	it("row 2: zones switched off — one ZONES_UNAVAILABLE, no zone report, every other warning kept, and after it is back as before", async () => {
 		const before = await t.api.views.check();
+		expect(rest(before).map((warning) => warning.code)).toContain("UNREACHABLE_VIEW");
 		const off = await zonesOff(() => t.api.views.check());
 		expect({ ok: off.ok, unavailable: codes(off).filter((code) => code === "ZONES_UNAVAILABLE").length, reports: zoneReports(off), rest: rest(off) }).toEqual({ ok: before.ok, unavailable: 1, reports: [], rest: rest(before) });
 		expect(await t.api.views.check()).toEqual(before);
