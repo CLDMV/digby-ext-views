@@ -49,7 +49,9 @@ Of the other extensions, only `@cldmv/digby-ext-networks` may call the leaf (`ca
 
 ### `list()` (CLDMV/digby#22)
 
-Returns `{ views, default, defaultRow }`: `views` is the stored view rows sorted by `order`, then name; `default` is the name of the default view, or null; `defaultRow` is the row that holds it (`{ id, view }`), or null. The leaf reads the store, never the compiled snapshot, so a change shows with the next call.
+Returns `{ views, default, defaultRow }`: `views` is the stored view rows sorted by `order`, then name; `default` is the name of the default view, or null; `defaultRow` is the row that holds it, with at least its `id` and `view`, or null. The leaf reads the store, never the compiled snapshot, so a change shows with the next call.
+
+`default` is null until the first compile pass has written the default views. If that pass finds views in the store but none named `public`, it stays null until an administrator picks a default. Clients that match no view then get the built-in `(fallback)` view, which isn't in `views`.
 
 Of the other extensions, only `@cldmv/digby-ext-machines` may call it (`callers: { list: [...] }` in the manifest; it is not in `public`). `machines` writes device names into views the administrator chooses, so it has to know which views exist and which one is the default: the default view is what strangers get, so no device name goes there.
 

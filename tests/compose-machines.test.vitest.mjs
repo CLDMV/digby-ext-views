@@ -76,7 +76,8 @@ describe("the views.list leaf is open to machines (CLDMV/digby#22)", () => {
 		await t.as(ANN).invoke("records.apply", { recordType: "view-default", op: "update", id: defaultRow.id, fields: { view } });
 		const out = await outcome(t.api.machines.list());
 		expect(out.code).toBe(null);
-		expect({ default: out.value.default, row: out.value.defaultRow }).toEqual({ default: view, row: { id: defaultRow.id, view } });
+		const { id, view: named } = out.value.defaultRow;
+		expect({ default: out.value.default, id, named }).toEqual({ default: view, id: defaultRow.id, named: view });
 	}, 60_000);
 
 	it("row 3: the same leaf in another package is refused PERMISSION_DENIED", async () => {
