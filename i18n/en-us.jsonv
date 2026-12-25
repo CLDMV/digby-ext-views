@@ -133,7 +133,9 @@
 			SHADOWED_SOURCE: "\"{source}\" in this view loses an exact tie to \"{winner}\" — only the winner serves it.",
 			REDUNDANT_SOURCE: "\"{source}\" is inside \"{covering}\" in this view — it never wins.",
 			"UNREACHABLE_VIEW.NO_SOURCES": "This view matches nothing until it has sources. Use * for any address.",
-			"UNREACHABLE_VIEW.ALL_SHADOWED": "Every source of this view loses to another view's — nothing reaches it."
+			"UNREACHABLE_VIEW.ALL_SHADOWED": "Every source of this view loses to another view's — nothing reaches it.",
+			DANGLING_ZONE_VIEW: "Zone \"{zone}\" names this view, but the view is left out, so the zone does not reach it.",
+			FORWARD_VIEW_NO_RECURSION: "Zone \"{zone}\" forwards for this view, but the view has recursion off, so it never will."
 		}
 	}
 }

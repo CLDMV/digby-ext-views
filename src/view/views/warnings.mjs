@@ -40,6 +40,16 @@ export function validateDraft(draft, options = {}) {
 	return { name, sources, listeners };
 }
 
+/** The zones' references a check's warnings tell of, as `checkViews` reads them: the page cannot ask zones itself, so
+ * what the server's check found is judged again against the draft. */
+function referencesOf(checked) {
+	return (Array.isArray(checked) ? checked : []).flatMap((warning) => {
+		if (warning?.code === "DANGLING_ZONE_VIEW") return [{ view: warning.view, zones: [warning.zone], forwards: [] }];
+		if (warning?.code === "FORWARD_VIEW_NO_RECURSION") return [{ view: warning.view, zones: [], forwards: [warning.zone] }];
+		return [];
+	});
+}
+
 /**
  * The editor's live warnings: `check.mjs` over the WATCHED rows with the draft applied (the draft's name, sources,
  * listeners, recursion and internal replace the watched row's — the stored ones still stand for every other view),
@@ -53,9 +63,10 @@ export function validateDraft(draft, options = {}) {
  * @param {boolean} [existing=true] — false for a create: a draft whose name a stored row already holds is not that row,
  *   and the stored row's warnings are never shown as the draft's — the field message NAME_TAKEN says it, and the
  *   draft has no live warnings until the name is free
+ * @param {object[]} [checked] — the warnings of the server's last check, for what they say of zones
  * @returns {object[]} the warnings the draft's pass would carry (an empty array: the draft builds clean)
  */
-export function liveWarnings({ draft, rows, defaultRow, publicRecursion, privateRanges, existing = true }) {
+export function liveWarnings({ draft, rows, defaultRow, publicRecursion, privateRanges, existing = true, checked }) {
 	const watched = Array.isArray(rows) ? rows : [];
 	if (isNameTaken(watched, draft?.name, !existing)) return [];
 	const stored = watched.find((row) => row?.name === draft?.name);
@@ -68,6 +79,6 @@ export function liveWarnings({ draft, rows, defaultRow, publicRecursion, private
 		id: stored?.id ?? "draft"
 	};
 	const others = watched.filter((row) => row?.name !== draft?.name);
-	const { warnings } = checkViews({ rows: [merged, ...others], defaultRow, publicRecursion: publicRecursion === true, privateRanges, references: null });
+	const { warnings } = checkViews({ rows: [merged, ...others], defaultRow, publicRecursion: publicRecursion === true, privateRanges, references: referencesOf(checked) });
 	return warnings.filter((warning) => warning.code !== "BAD_STORED_VIEW" || warning.id === "draft");
 }

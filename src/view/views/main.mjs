@@ -133,6 +133,7 @@ export function render(host, ctx, mount) {
 		checkNotice.setVisible(false);
 		paintList(); // the warning counts and the suppressed badge follow the check
 		paintLoose();
+		editorRefs?.recheck(); // what the check says of zones is part of an open editor's warnings
 	};
 
 	const readText = (part, err) => t("readFailed", { part: t(`part.${part}`), code: err?.code ?? "UNKNOWN" });
@@ -582,7 +583,7 @@ export function render(host, ctx, mount) {
 			const taken = isNameTaken(rows, refs.draft.name, !refs.existing);
 			const field = validateDraft(refs.draft, { name: !refs.existing, taken });
 			const messages = [...field.name, ...field.sources, ...field.listeners].map((f) => t(`field.${f.code}`, f.params));
-			const live = editorWarnings(liveWarnings({ draft: refs.draft, rows, defaultRow, publicRecursion, privateRanges, existing: refs.existing }), refs.draft.name);
+			const live = editorWarnings(liveWarnings({ draft: refs.draft, rows, defaultRow, publicRecursion, privateRanges, existing: refs.existing, checked: checkWarnings }), refs.draft.name);
 			const lines = [...messages, ...live.map((w) => t(`warning.${w.code}${w.reason ? `.${w.reason}` : ""}`, { view: w.view ?? refs.draft.name, ...w }))];
 			warnNotice.setText(lines.join(" "));
 			warnNotice.setVisible(lines.length > 0);
