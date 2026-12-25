@@ -524,7 +524,7 @@ export function render(host, ctx, mount) {
 		row = row == null ? null : rows.find((r) => r.id === row.id) ?? row;
 		const existing = row != null;
 		const draft = draftFromRow(row);
-		const nameInput = ui.textInput({ value: draft.name, readOnly: existing, kind: "name", onInput: (v) => (draft.name = v) });
+		const nameInput = ui.textInput({ value: draft.name, readOnly: existing, kind: "name", onInput: (v) => { draft.name = v; scheduleWarnings(); } });
 		nameInput.dataset.testid = "views-editor-name";
 		const descriptionInput = ui.textInput({ value: draft.description, onInput: (v) => (draft.description = v) });
 		descriptionInput.dataset.testid = "views-editor-description";

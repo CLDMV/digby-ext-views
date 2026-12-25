@@ -50,7 +50,7 @@ function forwardsOf(checked) {
  * The editor's live warnings: `check.mjs` over the WATCHED rows with the draft applied (the draft's name, sources,
  * listeners, recursion and internal replace the watched row's — the stored ones still stand for every other view),
  * with the readable `privateRanges`. The page filters the answer to the editor's codes about the draft (page.mjs's
- * `editorWarnings`) and rebuilds only when the draft's sources, listeners, recursion or internal change (§16).
+ * `editorWarnings`) and rebuilds only when the draft's name, sources, listeners, recursion or internal change (§16).
  * @param {{ name: string, sources: string[], listeners: string[], recursion: boolean, internal: boolean }} draft
  * @param {object[]} rows — the watched `view` rows (stored form)
  * @param {object|null} defaultRow — the watched `view-default` row
