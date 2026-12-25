@@ -49,7 +49,7 @@ class PushFailure extends Error {
  * @returns {{ run(): Promise, markDirty(): void, compile(): Promise<{ ok: boolean, version?: number }>, stop(): void, flags(): object }}
  *   — `run` always answers a promise (a skipped tick a resolved one)
  */
-export function createTick({ query, apply, push, readSetting, log = (message) => void (console.warn ?? console.error ?? console.log).call(console, `[digby-ext-views] ${message}`), now = () => Date.now() } = {}) {
+export function createTick({ query, apply, push, readSetting, announceStatus = () => {}, announceCheck = () => {}, log = (message) => void (console.warn ?? console.error ?? console.log).call(console, `[digby-ext-views] ${message}`), now = () => Date.now() } = {}) {
 	/** The sequence counter: one number per pass, taken when the pass starts (§6.3). */
 	let seqCounter = 0;
 	/** The highest sequence number that has swapped a snapshot. */
@@ -69,11 +69,27 @@ export function createTick({ query, apply, push, readSetting, log = (message) =>
 	/** How many passes have started — the single-flight probe reads it (the reviewer's P2). */
 	let passCount = 0;
 
-	const sync = () => setStatus({ ...statusNow(), dirty, seedPending, pushPending });
+	// §8.2: a status move announces view-status (content-free — the devices holding the type re-read), but ONLY
+	// when the written status differs from the one before it: the scheduler runs the tick every 250 ms, and a
+	// clean idle tick writes the same status back, which must announce nothing (the r3 review's F1). The check
+	// is announced after a dirty pass or a fault, never after an idle tick.
+	// The compare is against the last ANNOUNCED status, so a move the pass wrote straight through setStatus (the
+	// swap's version, fingerprint and warnings) is announced by the next write that follows it.
+	let announced = JSON.stringify(statusNow());
+	const writeStatus = (next) => {
+		if (stopped) return; // a run that outlives `stop()` writes nothing into the next activation's state
+		setStatus(next);
+		const after = JSON.stringify(statusNow());
+		if (after === announced) return;
+		announced = after;
+		announceStatus();
+	};
 
-	const recordFault = (message, err) => {
+	const sync = () => writeStatus({ ...statusNow(), dirty, seedPending, pushPending });
+
+	const recordFault = (message, err, push) => {
 		const cause = err?.message ?? String(err);
-		setStatus({ ...statusNow(), lastFault: { message: `${message} — ${cause}`, at: new Date(now()).toISOString() } });
+		writeStatus({ ...statusNow(), lastFault: { message: `${message} — ${cause}`, at: new Date(now()).toISOString(), push } });
 		log(`${message}: ${cause}`);
 	};
 
@@ -82,6 +98,8 @@ export function createTick({ query, apply, push, readSetting, log = (message) =>
 	async function runPass() {
 		const seq = ++seqCounter;
 		passCount += 1;
+		let ranDirty = false; // a pass that rebuilt the snapshot — the check's inputs may have moved
+		let finished = false; // false when the run threw: a fault announces the check too
 		try {
 			// Step 2 — the seed: two independent applies, each from a fresh read (§6.6). A refused or faulted apply
 			// throws out of here — seedPending stays set, under the backoff.
@@ -94,6 +112,7 @@ export function createTick({ query, apply, push, readSetting, log = (message) =>
 			let out;
 			if (dirty) {
 				dirty = false;
+				ranDirty = true;
 				out = await compileViews({ query, readSetting, now: () => new Date(now()), seq, staleFrom: lastSwapped, isStopped: () => stopped });
 				if (out.swapped && !stopped) {
 					lastSwapped = Math.max(lastSwapped, seq);
@@ -111,15 +130,17 @@ export function createTick({ query, apply, push, readSetting, log = (message) =>
 				try {
 					const answer = await push("views", out.snapshot);
 					pushPending = false;
-					setStatus({ ...statusNow(), push: { ok: true, version: answer.version, at: new Date(now()).toISOString() } });
+					writeStatus({ ...statusNow(), push: { ok: true, version: answer.version, at: new Date(now()).toISOString() } });
 				} catch (err) {
-					setStatus({ ...statusNow(), push: { ok: false, code: err?.code ?? "PUSH_FAILED", at: new Date(now()).toISOString() } });
+					writeStatus({ ...statusNow(), push: { ok: false, code: err?.code ?? "PUSH_FAILED", at: new Date(now()).toISOString() } });
 					throw new PushFailure(err); // the rejection handler must not re-mark dirty: the data is fine, only the push failed
 				}
 			}
+			finished = true;
 			return out;
 		} finally {
-			if (!stopped) sync(); // a stopped tick's flags belong to no activation — the re-activate cleared the state
+			writeStatus({ ...statusNow(), dirty, seedPending, pushPending, ...(finished ? { lastFault: null } : {}) });
+			if (!stopped && (ranDirty || !finished)) announceCheck(); // §8.2: after a dirty pass or a fault, never after an idle tick
 		}
 	}
 
@@ -154,9 +175,12 @@ export function createTick({ query, apply, push, readSetting, log = (message) =>
 				(err) => {
 					inFlight = null;
 					const push = err instanceof PushFailure;
-					if (!push) dirty = true; // a push failure leaves the store clean — only the push retries
+					if (!push) {
+						dirty = true; // a push failure leaves the store clean — only the push retries
+						sync(); // the status owes the retry too: dirty again, for the whole backoff
+					}
 					backoffUntil = now() + BACKOFF_MS;
-					recordFault("the compile pass failed; the last snapshot keeps serving and the tick retries after the backoff", push ? err.cause : err);
+					recordFault("the compile pass failed; the last snapshot keeps serving and the tick retries after the backoff", push ? err.cause : err, push);
 					settle(seq, err, null);
 				}
 			);
@@ -181,9 +205,9 @@ export function createTick({ query, apply, push, readSetting, log = (message) =>
 		/** Deactivate's stop (the V4a review's must-fix 3): no run past this seeds, swaps or pushes, and pending
 		 * `compile()` waiters reject — no run will ever fire again to settle them. */
 		stop() {
+			sync(); // the last write: nothing is written once `stopped` is set
 			stopped = true;
 			for (const w of waiters.splice(0)) w.reject(new Error("views: the compile tick was stopped before the pass ran"));
-			sync();
 		},
 		/** The flags the unit suite asserts. */
 		flags: () => ({ dirty, seedPending, pushPending, passes: passCount })

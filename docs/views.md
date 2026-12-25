@@ -13,7 +13,7 @@
 
 ## What it does
 
-TODO: describe the user-facing behaviour and where it shows up in the shell.
+The views page lists the views in order, edits them and picks the default one; when two people move views at the same time, part of one move can be left out without a notice (CLDMV/rummage#1366).
 
 ## The sectional layout
 
@@ -57,7 +57,7 @@ Returns `{ views, default, defaultRow }`: `views` is the stored view rows sorted
 
 `default` is null until the first compile pass has written the default views. If that pass finds views in the store but none named `public`, it stays null until an administrator picks a default. Clients that match no view then get the built-in `(fallback)` view, which isn't in `views`.
 
-Of the other extensions, only `@cldmv/digby-ext-machines` may call it (`callers: { list: [...] }` in the manifest; it is not in `public`). `machines` writes device names into views the administrator chooses, so it has to know which views exist and which one is the default: the default view is what strangers get, so no device name goes there.
+Of the other extensions, only `@cldmv/digby-ext-machines` may call the leaf (`callers: { list: [...] }` in the manifest; it is not in `public`). The grant covers the leaf only. The same answer is also registered as the `views.list` command, which the client and any extension can invoke. `machines` writes device names into views the administrator chooses, so it has to know which views exist and which one is the default: the default view is what strangers get, so no device name goes there.
 
 ## Commands
 

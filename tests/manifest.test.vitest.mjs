@@ -36,8 +36,8 @@ describe("rummage.manifest.mjs (§8.2)", () => {
 		// Scope `org` matches zones. `unique` sits on `name` itself — names are canonical by construction (lowercase
 		// only, never folded); the default singleton's unique sits on its constant `key` (§2.2).
 		expect(manifest.records).toEqual({
-			view: { scope: "org", title: "{name}", unique: ["name"] },
-			"view-default": { scope: "org", title: "default view", unique: ["key"] }
+			view: { scope: "org", title: "{name}", unique: ["name"], mergeable: ["order"] },
+			"view-default": { scope: "org", title: "default view", unique: ["key"], mergeable: ["view"] }
 		});
 	});
 
@@ -48,9 +48,5 @@ describe("rummage.manifest.mjs (§8.2)", () => {
 	it("publishes nothing: no public list and no emits — only zones may call `views.removed`", () => {
 		expect(manifest.public).toBeUndefined();
 		expect(manifest.emits).toBeUndefined();
-	});
-
-	it("declares no online command yet — views.remove arrives with V4b (§8.3)", () => {
-		expect(manifest.online).toBeUndefined();
 	});
 });

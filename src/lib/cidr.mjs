@@ -172,23 +172,16 @@ export function formatIPv6(value) {
 	return parts.join(":");
 }
 
-/**
- * Parse one address-or-CIDR (§4.1): `"*"` is refused (normalization handles it before parsing), a `%zone` is
- * refused, host bits set below the prefix are refused (never masked — a typo must not silently widen a view), and
- * an IPv4-mapped IPv6 CIDR at /96 or more becomes the IPv4 CIDR with prefix − 96.
- * @param {string} text
- * @returns {{ family: 4|6, value: number|bigint, length: number, canonical: string }}
- * @throws {ViewError} `BAD_CIDR` with the reason
- */
-export function parseCidr(text) {
+/** The parser's core: the parsed range, or the ViewError that says why the text is not one. */
+function readCidr(text) {
 	if (typeof text !== "string" || text.length === 0) {
-		throw new ViewError("BAD_CIDR", `a source is a CIDR or an address, got ${JSON.stringify(text)}`, { field: "match" });
+		return new ViewError("BAD_CIDR", `a source is a CIDR or an address, got ${JSON.stringify(text)}`, { field: "match" });
 	}
 	if (text === "*") {
-		throw new ViewError("BAD_CIDR", `the any-address source is the token "*", which normalization handles before parsing`, { field: "match" });
+		return new ViewError("BAD_CIDR", `the any-address source is the token "*", which normalization handles before parsing`, { field: "match" });
 	}
 	if (text.includes("%")) {
-		throw new ViewError("BAD_CIDR", `a source carries an IPv6 zone id (${text}) — zones have no zone ids`, { field: "match" });
+		return new ViewError("BAD_CIDR", `a source carries an IPv6 zone id (${text}) — zones have no zone ids`, { field: "match" });
 	}
 	const slash = text.indexOf("/");
 	const addrText = slash === -1 ? text : text.slice(0, slash);
@@ -198,34 +191,34 @@ export function parseCidr(text) {
 	let length = max;
 	if (lenText !== null) {
 		if (!/^[0-9]{1,3}$/.test(lenText)) {
-			throw new ViewError("BAD_CIDR", `the prefix "${lenText}" is not a decimal number`, { field: "match" });
+			return new ViewError("BAD_CIDR", `the prefix "${lenText}" is not a decimal number`, { field: "match" });
 		}
 		if (lenText.length > 1 && lenText[0] === "0") {
-			throw new ViewError("BAD_CIDR", `the prefix has a leading zero ("/${lenText}")`, { field: "match" });
+			return new ViewError("BAD_CIDR", `the prefix has a leading zero ("/${lenText}")`, { field: "match" });
 		}
 		length = Number(lenText);
 		if (length > max) {
-			throw new ViewError("BAD_CIDR", `the prefix /${length} is longer than the family's ${max}`, { field: "match" });
+			return new ViewError("BAD_CIDR", `the prefix /${length} is longer than the family's ${max}`, { field: "match" });
 		}
 	}
 	if (family === 4) {
 		const value = parseIPv4(addrText);
 		if (value === null) {
-			throw new ViewError("BAD_CIDR", `"${addrText}" is not an IPv4 address — four octets 0-255, no leading zeros`, { field: "match" });
+			return new ViewError("BAD_CIDR", `"${addrText}" is not an IPv4 address — four octets 0-255, no leading zeros`, { field: "match" });
 		}
 		if ((value & ~MASK4(length) >>> 0) !== 0) {
 			const masked = (value & MASK4(length)) >>> 0;
-			throw new ViewError("BAD_CIDR", `"${text}" sets host bits below the prefix — use ${formatIPv4(masked)}/${length}`, { field: "match" });
+			return new ViewError("BAD_CIDR", `"${text}" sets host bits below the prefix — use ${formatIPv4(masked)}/${length}`, { field: "match" });
 		}
 		return { family: 4, value, length, canonical: `${formatIPv4(value)}/${length}` };
 	}
 	const value = parseIPv6(addrText);
 	if (value === null) {
-		throw new ViewError("BAD_CIDR", `"${addrText}" is not an IPv6 address — RFC 4291 text, at most one ::, no zone id`, { field: "match" });
+		return new ViewError("BAD_CIDR", `"${addrText}" is not an IPv6 address — RFC 4291 text, at most one ::, no zone id`, { field: "match" });
 	}
 	if ((value & ~MASK6(length)) !== 0n) {
 		const masked = value & MASK6(length);
-		throw new ViewError("BAD_CIDR", `"${text}" sets host bits below the prefix — use ${formatIPv6(masked)}/${length}`, { field: "match" });
+		return new ViewError("BAD_CIDR", `"${text}" sets host bits below the prefix — use ${formatIPv6(masked)}/${length}`, { field: "match" });
 	}
 	// An IPv4-mapped CIDR inside ::ffff:0:0/96 with a prefix of 96 or more becomes the IPv4 CIDR with prefix − 96.
 	// A shorter IPv6 source (::/0, ::/80) stays IPv6 and never matches a mapped IPv4 client.
@@ -235,6 +228,29 @@ export function parseCidr(text) {
 		return { ...mapped, canonical: `${formatIPv4(v4)}/${mapped.length}` };
 	}
 	return { family: 6, value, length, canonical: `${formatIPv6(value)}/${length}` };
+}
+
+/**
+ * Parse one address-or-CIDR (§4.1): `"*"` is refused (normalization handles it before parsing), a `%zone` is
+ * refused, host bits set below the prefix are refused (never masked — a typo must not silently widen a view), and
+ * an IPv4-mapped IPv6 CIDR at /96 or more becomes the IPv4 CIDR with prefix − 96.
+ * @param {string} text
+ * @returns {{ family: 4|6, value: number|bigint, length: number, canonical: string }}
+ * @throws {ViewError} `BAD_CIDR` with the reason
+ */
+export function parseCidr(text) {
+	const range = readCidr(text);
+	if (range instanceof ViewError) throw range;
+	return range;
+}
+
+/**
+ * Does this text parse as a CIDR (any family, canonical or not)?
+ * @param {unknown} text
+ * @returns {boolean}
+ */
+export function isCidrText(text) {
+	return !(readCidr(text) instanceof ViewError);
 }
 
 /**

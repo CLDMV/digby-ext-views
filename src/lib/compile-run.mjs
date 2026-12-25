@@ -56,7 +56,7 @@ function freezeSnapshot(built, meta) {
  *   `query` the store read (views' own partition), `readSetting` the captured settings reader (§3.3), `now` the clock;
  *   `seq`/`staleFrom` the tick's sequence gate (§6.3) — a pass whose `seq` is lower than `staleFrom` never swaps and
  *   never pushes, because a newer pass already swapped a snapshot carrying the same or newer data; `isStopped` is
- *   the tick's stop gate (§6.1) — checked immediately before the swap, so a pass still in flight after deactivate
+ *   the tick's stop gate (§6.1) — checked before anything is written, so a pass still in flight after deactivate
  *   writes nothing into the state (after a re-activate it would land in the NEW activation's state and suppress its
  *   first push)
  * @returns {Promise<{ swapped: boolean, snapshot: object|null, warnings: object[] }>} `swapped` true when this pass
@@ -133,6 +133,11 @@ export async function compileViews({ query, readSetting, now = () => new Date(),
 	// pushPending is already set (the tick's step 4 handles that on its own).
 	const fingerprint = createHash("sha256").update(JSON.stringify(fingerprintInput(defaultName, withEffective, privateTable))).digest("hex");
 	const previous = snapshot();
+
+	// The stop gate, before anything is written (§6.1): a pass still in flight after deactivate neither swaps nor updates
+	// the warnings — after a re-activate either would land in the NEW activation's state.
+	if (isStopped?.()) return { swapped: false, snapshot: previous, warnings };
+
 	if (previous && previous.fingerprint === fingerprint) {
 		setStatus({ ...statusNow(), warnings });
 		return { swapped: false, snapshot: previous, warnings };
@@ -143,10 +148,6 @@ export async function compileViews({ query, readSetting, now = () => new Date(),
 	if (seq !== undefined && staleFrom !== undefined && seq < staleFrom) {
 		return { swapped: false, snapshot: previous, warnings };
 	}
-
-	// The stop gate, immediately before the swap (§6.1): a pass still in flight after deactivate swaps nothing —
-	// its build is already obsolete, and after a re-activate it would write into the NEW activation's state.
-	if (isStopped?.()) return { swapped: false, snapshot: previous, warnings };
 
 	// Step 10 — swap: version + 1, the frozen snapshot in place, the status updated. pushPending is the tick's
 	// local (§6.3); the tick writes it into the status after the run.

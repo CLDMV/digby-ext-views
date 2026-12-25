@@ -47,10 +47,21 @@ export default {
 	requires: ["@cldmv/digby-ext-server"],
 	// The record types (§2.3). Scope `org` matches zones. `unique` sits on `name` itself, because names are
 	// canonical by construction (lowercase only, never folded); the default singleton's `unique` sits on its
-	// constant `key` (§2.2 — exactly one live row by construction).
+	// constant `key` (§2.2 — exactly one live row by construction). `mergeable` lets a second change apply on top of
+	// the first while that one is still unanswered (two quick moves of a row, two picks offline); without it the store
+	// refuses the second as a conflict. Two devices changing the same field still conflict.
 	records: {
-		view: { scope: "org", title: "{name}", unique: ["name"] },
-		"view-default": { scope: "org", title: "default view", unique: ["key"] }
+		view: { scope: "org", title: "{name}", unique: ["name"], mergeable: ["order"] },
+		"view-default": { scope: "org", title: "default view", unique: ["key"], mergeable: ["view"] }
+	},
+	// THE LIVE STATE (§8.2, rummage's data-facade "Live server state"): the compile status and the check answer are
+	// not records — no history, nobody writes them from a device, they move on the server whenever the work does.
+	// Each read answers ONE object, the scope's one row, with the row id "status" / "check"; the owner announces
+	// with self.host.state.changed(type, { scopeId: "" }) — content-free — when the status moves and after a dirty
+	// pass or a fault, and the devices holding the types re-read (§8.3: the page queries before it watches, never polls).
+	state: {
+		"view-status": { scope: "org", read: "views.status" },
+		"view-check": { scope: "org", read: "views.check" }
 	},
 	// The record writes announce content-free on the framework bus (§6.1 step 6); the ext-host bus carries them to
 	// this listener. The own-settings event needs no entry here (§8.2 — a package's own settings event is allowed).
@@ -63,5 +74,10 @@ export default {
 	// The grant covers the leaf only: the command of the same name (activate) answers the client and any extension.
 	// `views.list` (CLDMV/digby#22): the leaf is opened to `machines`, which writes device names into views and has to know
 	// which views exist and which one is the default. It gets the whole answer. Not in `public`.
-	callers: { removed: ["@cldmv/digby-ext-zones"], classify: ["@cldmv/digby-ext-networks"], list: ["@cldmv/digby-ext-machines"] }
+	callers: { removed: ["@cldmv/digby-ext-zones"], classify: ["@cldmv/digby-ext-networks"], list: ["@cldmv/digby-ext-machines"] },
+	// THE ONLINE OPERATIONS (§8.2): their answers only exist on the server, so a device calls them through
+	// ctx.data.online — an offline call rejects at once with the standard offline state the action button renders.
+	online: {
+		"views.classify": { reason: "Answers from the classifier compiled on the server" }
+	}
 };
