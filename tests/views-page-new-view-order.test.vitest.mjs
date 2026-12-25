@@ -8,7 +8,7 @@
  * already has its source. A view somebody else adds before the save counts, and the check says so afterwards.
  */
 
-import { UUID } from "@cldmv/uuid";
+import { UUID } from "@cldmv/rummage/uuid";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { buttonOf, createViewsRig, keydown, names, part, rowOf, typeInto, until } from "./helpers/views-rig.mjs";
 
