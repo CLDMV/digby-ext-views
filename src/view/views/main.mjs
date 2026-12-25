@@ -64,7 +64,7 @@ export function render(host, ctx, mount) {
 
 	// ---- the watched state; every watcher repaints only what changed ----
 	let rows = [];
-	let rowsRead = false; // until then no warning can be said to name no listed view
+	let rowsSettled = false; // read, or failed to: until then it is not known which warnings name no listed view
 	let defaultRow = null;
 	let publicRecursion = false;
 	let privateRanges = [];
@@ -107,7 +107,7 @@ export function render(host, ctx, mount) {
 	const applyRows = (next) => {
 		rows = Array.isArray(next) ? next : [];
 		settle("read:view");
-		rowsRead = true;
+		rowsSettled = true;
 		paintList();
 		paintLoose();
 		paintDefault(); // a view added later reaches the picker (the r2 review's Q5)
@@ -137,6 +137,13 @@ export function render(host, ctx, mount) {
 
 	const readText = (part, err) => t("readFailed", { part: t(`part.${part}`), code: err?.code ?? "UNKNOWN" });
 
+	// Nothing is listed then, so every warning of a view is shown above the list.
+	const failRows = (err) => {
+		raise("read:view", readText("views", err));
+		rowsSettled = true;
+		paintLoose();
+	};
+
 	const applySettings = (next) => {
 		if (!next?.length) return raise("read:settings", readText("settings", { code: "offline" })); // offline and never read: both rows always exist
 		for (const row of next) {
@@ -152,7 +159,7 @@ export function render(host, ctx, mount) {
 	// its own part says it failed.
 	const pull = async () => {
 		const reads = [
-			{ type: "view", apply: applyRows, fail: (err) => raise("read:view", readText("views", err)) },
+			{ type: "view", apply: applyRows, fail: failRows },
 			{ type: "view-default", apply: applyDefault, fail: (err) => raise("read:default", readText("default", err)) },
 			{ type: "view-status", apply: applyStatus, fail: () => statusNotice.setVisible(true) },
 			{ type: "view-check", apply: applyCheck, fail: () => checkNotice.setVisible(true) },
@@ -248,7 +255,7 @@ export function render(host, ctx, mount) {
 		const { loose } = splitWarnings(checkWarnings, rows);
 		const seen = new Map();
 		const wanted = new Map();
-		for (const warning of rowsRead ? loose : loose.filter((w) => typeof w.view !== "string")) {
+		for (const warning of rowsSettled ? loose : loose.filter((w) => typeof w.view !== "string")) {
 			const text = typeof warning.view === "string" ? t("looseWarningOfView", { view: warning.view, message: warning.message }) : warning.message;
 			const count = (seen.get(text) ?? 0) + 1;
 			seen.set(text, count);
