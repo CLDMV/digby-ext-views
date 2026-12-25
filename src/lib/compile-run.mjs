@@ -22,10 +22,11 @@
  */
 
 import { createHash } from "node:crypto";
-import { entryCount, buildClassifier, fingerprintInput, FALLBACK_VIEW } from "./classifier.mjs";
+import { buildClassifier, fingerprintInput, FALLBACK_VIEW } from "./classifier.mjs";
 import { parsePrivateTable } from "./cidr.mjs";
 import { skippedOf } from "./findings.mjs";
-import { effectiveRecursionOf, ENTRY_LIMIT, normalizeStored, VIEW_LIMIT } from "./limits.mjs";
+import { normalizeStored } from "./limits.mjs";
+import { keptViews } from "./view-set.mjs";
 import { setSnapshot, snapshot, setStatus, statusNow } from "./state.mjs";
 
 /**
@@ -84,49 +85,12 @@ export async function compileViews({ query, readSetting, now = () => new Date(),
 		}
 	}
 
-	// Step 4 — the default: the singleton's view when it names a surviving row, else null with NO_DEFAULT.
-	let defaultName = null;
-	if (def && typeof def.view === "string" && normalized.some((row) => row.name === def.view)) {
-		defaultName = def.view;
-	} else {
-		warnings.push({ code: "NO_DEFAULT", message: "no default view is set, or it names no live view — the fallback serves every client" });
-	}
-
-	// Step 5 — the budgets: the default first, then by (order, name); keep 64; then drop from the end (never the
-	// default) until the entry budget holds — each dropped row a TOO_MANY.
-	const ordered = [...normalized].sort((a, b) => {
-		const aDefault = a.name === defaultName ? 0 : 1;
-		const bDefault = b.name === defaultName ? 0 : 1;
-		return (aDefault - bDefault) || ((a.order ?? 0) - (b.order ?? 0)) || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
-	});
-	const kept = ordered.slice(0, VIEW_LIMIT);
-	for (const dropped of ordered.slice(VIEW_LIMIT)) warnings.push({ code: "TOO_MANY", id: dropped.id, message: "the row is outside the 64-view budget and is skipped" });
-	let total = kept.reduce((sum, row) => sum + entryCount(row), 0);
-	// The entry-budget drop is reachable from stored data: entryCount is sources × max(1, listeners), and
-	// normalizeStored caps sources (1024) and listeners (32) separately — one stored row can hold 32,768 entries,
-	// so three such rows (98,304) exceed ENTRY_LIMIT. Data written outside validate is exactly what the pass
-	// handles; the drop starts from the end and never takes the default.
-	while (total > ENTRY_LIMIT && kept.length > 1) {
-		const dropped = kept.pop(); // never the default: it sorts first
-		total -= entryCount(dropped);
-		warnings.push({ code: "TOO_MANY", id: dropped.id, message: "the row is outside the 65,536-entry budget and is skipped" });
-	}
-
-	// Step 6 — effective recursion per view (§3.5), with RECURSION_SUPPRESSED for each suppressed view.
-	const effective = new Map();
-	for (const row of kept) {
-		const value = effectiveRecursionOf(row, { publicRecursion: publicRecursionRaw === true, defaultName, privateTable });
-		effective.set(row.name, value);
-		if (row.recursion === true && value === false) {
-			warnings.push({ code: "RECURSION_SUPPRESSED", view: row.name, message: "recursion is stored on but the switch suppresses it — the view serves no recursion" });
-		}
-	}
-
-	// Step 7 — no surviving rows: the fallback serves everything.
-	if (kept.length === 0) warnings.push({ code: "NO_VIEWS", message: "no views are stored — the fallback serves every client" });
+	// Steps 4 to 7 — the default, the budgets and effective recursion.
+	const set = keptViews({ views: normalized, defaultRow: def, publicRecursion: publicRecursionRaw, privateTable });
+	const { views: withEffective, defaultName } = set;
+	warnings.push(...set.warnings);
 
 	// Step 8 — build, with the build's own warnings (§4.8).
-	const withEffective = kept.map((row) => ({ ...row, effectiveRecursion: effective.get(row.name) }));
 	const built = buildClassifier({ views: withEffective, defaultName, privateTable });
 	warnings.push(...built.warnings);
 
@@ -158,6 +122,6 @@ export async function compileViews({ query, readSetting, now = () => new Date(),
 	const nextVersion = (previous?.version ?? 0) + 1;
 	const next = freezeSnapshot(built, { version: nextVersion, fingerprint, compiledAt: now().toISOString(), defaultName, views: withEffective });
 	setSnapshot(next);
-	setStatus({ ...statusNow(), version: nextVersion, fingerprint, compiledAt: next.compiledAt, views: kept.length, ...record(next.compiledAt) });
+	setStatus({ ...statusNow(), version: nextVersion, fingerprint, compiledAt: next.compiledAt, views: withEffective.length, ...record(next.compiledAt) });
 	return { swapped: true, snapshot: next, warnings };
 }

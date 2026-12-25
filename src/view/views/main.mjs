@@ -37,6 +37,7 @@
 import { orderedRows, reorderWrites, draftFromRow, changedFields, defaultWrite, noticeState, badgeCodes, warnCount, listenerOptions, testerFields, editorWarnings } from "./page.mjs";
 import { validateDraft, liveWarnings } from "./warnings.mjs";
 import { isAnySources } from "../../lib/limits.mjs";
+import { isNameTaken } from "../../lib/names.mjs";
 
 /** How long a keystroke waits before the live warnings rebuild (§16). */
 const WARN_DEBOUNCE_MS = 300;
@@ -536,7 +537,7 @@ export function render(host, ctx, mount) {
 
 		const rebuildWarnings = () => {
 			if (!root.isConnected || editorRefs !== refs) return;
-			const taken = !refs.existing && rows.some((row) => row?.name === refs.draft.name);
+			const taken = isNameTaken(rows, refs.draft.name, !refs.existing);
 			const field = validateDraft(refs.draft, { name: !refs.existing, taken });
 			const messages = [...field.name, ...field.sources, ...field.listeners].map((f) => t(`field.${f.code}`, f.params));
 			const live = editorWarnings(liveWarnings({ draft: refs.draft, rows, defaultRow, publicRecursion, privateRanges, existing: refs.existing }), refs.draft.name);
@@ -585,7 +586,7 @@ export function render(host, ctx, mount) {
 		// REQUIRED_NAME and a name a stored row holds as NAME_TAKEN (the r2 review's should-fixes — the old
 		// code skipped the empty name and silently did nothing, and merged the draft into the row it would
 		// overwrite). `taken` is the page's fact: only a create can collide, with a watched row's name.
-		const taken = !refs.existing && rows.some((row) => row?.name === refs.draft.name);
+		const taken = isNameTaken(rows, refs.draft.name, !refs.existing);
 		const field = validateDraft(refs.draft, { name: !refs.existing, taken });
 		if (field.name.length > 0 || field.sources.length > 0 || field.listeners.length > 0) {
 			const messages = [...field.name, ...field.sources, ...field.listeners].map((f) => t(`field.${f.code}`, f.params));

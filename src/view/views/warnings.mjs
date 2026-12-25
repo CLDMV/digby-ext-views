@@ -12,7 +12,8 @@
  * STRUCTURED (code + params), and the page renders them through i18n keys — never English literals.
  */
 
-import { isViewName } from "../../lib/names.mjs";
+import { isNameTaken, isViewName } from "../../lib/names.mjs";
+import { isAnyAddress } from "../../lib/limits.mjs";
 import { isCidrText } from "../../lib/cidr.mjs";
 import { checkViews } from "../../lib/check.mjs";
 
@@ -34,7 +35,7 @@ export function validateDraft(draft, options = {}) {
 		else if (!isViewName(draft.name)) name.push({ code: "BAD_NAME", params: { value: draft.name } });
 		if (options.taken) name.push({ code: "NAME_TAKEN", params: { value: draft?.name ?? "" } });
 	}
-	const sources = (Array.isArray(draft?.sources) ? draft.sources : []).filter((s) => !(typeof s === "string" && (s === "*" || s === "0.0.0.0/0" || s === "::/0" || isCidrText(s)))).map((s) => ({ code: "BAD_SOURCE", params: { value: s } }));
+	const sources = (Array.isArray(draft?.sources) ? draft.sources : []).filter((s) => !(typeof s === "string" && (isAnyAddress(s) || isCidrText(s)))).map((s) => ({ code: "BAD_SOURCE", params: { value: s } }));
 	const listeners = (Array.isArray(draft?.listeners) ? draft.listeners : []).filter((l) => !(typeof l === "string" && l.length > 0 && isViewName(l))).map((l) => ({ code: "BAD_LISTENER", params: { value: l } }));
 	return { name, sources, listeners };
 }
@@ -56,7 +57,7 @@ export function validateDraft(draft, options = {}) {
  */
 export function liveWarnings({ draft, rows, defaultRow, publicRecursion, privateRanges, existing = true }) {
 	const watched = Array.isArray(rows) ? rows : [];
-	if (!existing && watched.some((row) => row?.name === draft?.name)) return [];
+	if (isNameTaken(watched, draft?.name, !existing)) return [];
 	const stored = watched.find((row) => row?.name === draft?.name);
 	const merged = {
 		...(stored ?? { name: draft?.name, order: 10 }),

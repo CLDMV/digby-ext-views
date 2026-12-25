@@ -27,6 +27,7 @@
 
 import { contains, key, parseCidr, parseClient } from "./cidr.mjs";
 import { ViewError } from "./errors.mjs";
+import { compareViews, isAnySources } from "./limits.mjs";
 
 /** The build's warning messages (§4.8, §15.2's `{ code, …, message }` shape). */
 const MESSAGE = {
@@ -51,7 +52,7 @@ const EMPTY = Object.freeze([]);
  */
 export function entryCount(v) {
 	const sources = v?.match?.sources ?? [];
-	const s = sources.length === 1 && sources[0] === "*" ? 2 : sources.length;
+	const s = isAnySources(sources) ? 2 : sources.length;
 	const l = v?.match?.listeners?.length ?? 0;
 	return s * Math.max(1, l);
 }
@@ -79,7 +80,7 @@ function seal(T, buildPair, onShadowed) {
 	T.lengths.sort((a, b) => b - a);
 	for (const len of T.lengths) {
 		for (const [keyValue, cell] of T.byLen[len]) {
-			cell.sort((a, b) => (a.order - b.order) || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+			cell.sort(compareViews);
 			const winner = cell[0];
 			const losers = cell.slice(1);
 			const shadowed = losers.map((loser) => loser.name);
@@ -320,13 +321,12 @@ export function fingerprintInput(defaultName, views, privateEntries) {
 		[...(privateEntries ?? [])].map((entry) => entry.canonical).sort(),
 		...sortedViews.map((view) => {
 			const sources = view.match?.sources ?? [];
-			const any = sources.length === 1 && sources[0] === "*";
 			return [
 				view.name,
 				view.order,
 				view.effectiveRecursion === true,
 				view.internal === true,
-				any ? ["*"] : [...sources].sort(),
+				isAnySources(sources) ? ["*"] : [...sources].sort(),
 				[...(view.match?.listeners ?? [])].sort()
 			];
 		})

@@ -23,8 +23,9 @@
  */
 
 import { isBroad, parseCidr, parsePrivateTable } from "./cidr.mjs";
-import { effectiveRecursionOf, normalizeStored, ENTRY_LIMIT, VIEW_LIMIT } from "./limits.mjs";
-import { buildClassifier, entryCount } from "./classifier.mjs";
+import { matchesAnyAddress, normalizeStored } from "./limits.mjs";
+import { buildClassifier } from "./classifier.mjs";
+import { keptViews } from "./view-set.mjs";
 
 /**
  * Run the check over injected inputs.
@@ -50,58 +51,22 @@ export function checkViews({ rows, defaultRow, publicRecursion, privateRanges, r
 		}
 	}
 
-	// The default: the singleton's view when it names a surviving row, else null with NO_DEFAULT (§6.4 step 4).
-	let defaultName = null;
-	if (defaultRow && typeof defaultRow.view === "string" && normalized.some((row) => row.name === defaultRow.view)) {
-		defaultName = defaultRow.view;
-	} else {
-		warnings.push({ code: "NO_DEFAULT", message: "no default view is set, or it names no live view — the fallback serves every client" });
-	}
-
-	// The limits: the default first, then by (order, name); keep 64; then drop from the end (never the default)
-	// until the entry budget holds — each dropped row a TOO_MANY (§6.4 step 5).
-	const ordered = [...normalized].sort((a, b) => {
-		const aDefault = a.name === defaultName ? 0 : 1;
-		const bDefault = b.name === defaultName ? 0 : 1;
-		return (aDefault - bDefault) || ((a.order ?? 0) - (b.order ?? 0)) || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
-	});
-	const kept = ordered.slice(0, VIEW_LIMIT);
-	for (const dropped of ordered.slice(VIEW_LIMIT)) warnings.push({ code: "TOO_MANY", id: dropped.id, message: "the row is outside the 64-view budget and is skipped" });
-	let total = kept.reduce((sum, row) => sum + entryCount(row), 0);
-	// The entry-budget drop is reachable from stored data: entryCount is sources × max(1, listeners), and
-	// normalizeStored caps sources (1024) and listeners (32) separately — one stored row can hold 32,768 entries,
-	// so three such rows (98,304) exceed ENTRY_LIMIT. The drop starts from the end and never takes the default.
-	while (total > ENTRY_LIMIT && kept.length > 1) {
-		const dropped = kept.pop(); // never the default: it sorts first
-		total -= entryCount(dropped);
-		warnings.push({ code: "TOO_MANY", id: dropped.id, message: "the row is outside the 65,536-entry budget and is skipped" });
-	}
-
-	// Effective recursion per view (§3.5), with RECURSION_SUPPRESSED for each suppressed view (§6.4 step 6).
-	const effective = new Map();
-	for (const row of kept) {
-		const value = effectiveRecursionOf(row, { publicRecursion: publicRecursion === true, defaultName, privateTable });
-		effective.set(row.name, value);
-		if (row.recursion === true && value === false) {
-			warnings.push({ code: "RECURSION_SUPPRESSED", view: row.name, message: "recursion is stored on but the switch suppresses it — the view serves no recursion" });
-		}
-	}
-
-	// No surviving rows: the fallback serves everything (§6.4 step 7).
-	if (kept.length === 0) warnings.push({ code: "NO_VIEWS", message: "no views are stored — the fallback serves every client" });
+	// The default, the budgets and effective recursion: the pass's own steps (§6.4 steps 4-7).
+	const set = keptViews({ views: normalized, defaultRow, publicRecursion, privateTable });
+	const { views: kept, defaultName } = set;
+	warnings.push(...set.warnings);
 
 	// The build's own warnings (§4.8), computed with the same steps as the pass.
-	const built = buildClassifier({ views: kept.map((row) => ({ ...row, effectiveRecursion: effective.get(row.name) })), defaultName, privateTable });
+	const built = buildClassifier({ views: kept, defaultName, privateTable });
 	warnings.push(...built.warnings);
 
 	// The operation-grade reports (§9.2).
 	if (publicRecursion === true) warnings.push({ code: "PUBLIC_RESOLVER_ENABLED", message: "the public-recursion switch is on — views serve recursion to non-LAN clients" });
 	for (const row of kept) {
-		const effectiveRecursion = effective.get(row.name) === true;
 		const sources = row.match?.sources ?? [];
-		const any = sources.includes("*") || sources.includes("0.0.0.0/0") || sources.includes("::/0");
+		const any = matchesAnyAddress(sources);
 		const isDefault = row.name === defaultName;
-		if (effectiveRecursion && (isDefault || any)) {
+		if (row.effectiveRecursion && (isDefault || any)) {
 			warnings.push({ code: "OPEN_RESOLVER", view: row.name, message: "the view serves recursion to every client it matches" });
 		}
 		if (row.internal === true) {
@@ -120,14 +85,14 @@ export function checkViews({ rows, defaultRow, publicRecursion, privateRanges, r
 	// row, so both sides of the store state are visible.
 	for (const entry of Array.isArray(references) ? references : []) {
 		if (!entry || typeof entry.view !== "string") continue;
-		const live = kept.some((row) => row.name === entry.view);
+		const live = kept.find((row) => row.name === entry.view);
 		for (const zone of entry.zones ?? []) {
 			if (!live) warnings.push({ code: "DANGLING_ZONE_VIEW", view: entry.view, zone, message: `a zone references view "${entry.view}", which is not stored` });
 		}
 		for (const zone of entry.forwards ?? []) {
 			if (!live) {
 				warnings.push({ code: "DANGLING_ZONE_VIEW", view: entry.view, zone, message: `a zone references view "${entry.view}", which is not stored` });
-			} else if (effective.get(entry.view) !== true) {
+			} else if (live.effectiveRecursion !== true) {
 				warnings.push({ code: "FORWARD_VIEW_NO_RECURSION", view: entry.view, zone, message: `zone "${zone}" forwards for view "${entry.view}", but the view has recursion off, so it never will` });
 			}
 		}

@@ -42,6 +42,21 @@ export function isZeroPair(canonical) {
 	return canonical.length === 2 && canonical.includes("0.0.0.0/0") && canonical.includes("::/0");
 }
 
+/** Views in their order: by `order`, then by name (by code unit). The first one answers a client two views name. */
+export function compareViews(a, b) {
+	return (a?.order ?? 0) - (b?.order ?? 0) || (a?.name < b?.name ? -1 : a?.name > b?.name ? 1 : 0);
+}
+
+/** Does this one source stand for every address of a family? */
+export function isAnyAddress(source) {
+	return source === "*" || source === "0.0.0.0/0" || source === "::/0";
+}
+
+/** Does a source list match any address? */
+export function matchesAnyAddress(sources) {
+	return sources.some(isAnyAddress);
+}
+
 /**
  * Is the view public-recursive, `P(v)` (§3.5)? `recursion === true` and at least one of: not internal; the sources
  * include `*`, a /0 or BROAD; it is (or is about to become) the default; a BROAD source. BROAD is judged only when
@@ -54,9 +69,9 @@ export function isPublicRecursive(v, { defaultName, privateTable, countsAsDefaul
 	if (v.recursion !== true) return false;
 	const sources = v.match?.sources ?? [];
 	if (v.internal !== true) return true;
-	if (isAnySources(sources) || sources.includes("0.0.0.0/0") || sources.includes("::/0")) return true;
+	if (matchesAnyAddress(sources)) return true;
 	if (countsAsDefault || (defaultName !== null && v.name === defaultName)) return true;
-	return sources.some((source) => source !== "*" && isBroad(parseCidr(source), privateTable));
+	return sources.some((source) => isBroad(parseCidr(source), privateTable));
 }
 
 /**

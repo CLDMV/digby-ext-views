@@ -11,9 +11,12 @@
  * runs it directly and the page's wiring only renders what it answers.
  */
 
+import { compareViews } from "../../lib/limits.mjs";
+import { isDefaultView } from "../../lib/names.mjs";
+
 /** The rows in display order: by `order`, then by name (§16's ordered list). */
 export function orderedRows(rows) {
-	return [...(Array.isArray(rows) ? rows : [])].sort((a, b) => (a?.order ?? 0) - (b?.order ?? 0) || (a?.name < b?.name ? -1 : a?.name > b?.name ? 1 : 0));
+	return [...(Array.isArray(rows) ? rows : [])].sort(compareViews);
 }
 
 /** The order writes a move needs (§16): the numbers the listed rows already hold, given out again by the new positions,
@@ -83,7 +86,7 @@ export function noticeState(status) {
 /** The badges one row shows (§16): default, internal, recursion off, and recursion suppressed (from the check). */
 export function badgeCodes(row, defaultRow, warnings) {
 	const codes = [];
-	if (defaultRow?.view === row?.name) codes.push("default");
+	if (isDefaultView(defaultRow, row?.name)) codes.push("default");
 	if (row?.internal === true) codes.push("internal");
 	if (row?.recursion !== true) codes.push("recursion-off");
 	if ((Array.isArray(warnings) ? warnings : []).some((w) => w.code === "RECURSION_SUPPRESSED" && w.view === row?.name)) codes.push("recursion-suppressed");

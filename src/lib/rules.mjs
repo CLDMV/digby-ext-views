@@ -24,8 +24,8 @@
 import { answer } from "@cldmv/rummage/answer";
 import { ViewError } from "./errors.mjs";
 import { isBroad, parseCidr, parsePrivateTable } from "./cidr.mjs";
-import { isViewName, RESERVED_VIEW_NAME } from "./names.mjs";
-import { CONTROL_CHARS, effectiveRecursionOf, ENTRY_LIMIT, isAnySources, isPublicRecursive, isZeroPair, LISTENER_LIMIT, normalizeStored, ORDER_MAX, SOURCE_LIMIT, VIEW_LIMIT } from "./limits.mjs";
+import { isDefaultView, isNameTaken, isViewName, RESERVED_VIEW_NAME } from "./names.mjs";
+import { CONTROL_CHARS, effectiveRecursionOf, ENTRY_LIMIT, isAnyAddress, isAnySources, isPublicRecursive, isZeroPair, LISTENER_LIMIT, normalizeStored, ORDER_MAX, SOURCE_LIMIT, VIEW_LIMIT } from "./limits.mjs";
 import { entryCount } from "./classifier.mjs";
 
 // normalizeStored is the stored-row shape check the pass and check share (§6.4 step 3, §9.2): it lives in the
@@ -128,7 +128,7 @@ export function validateViewWrite(mutation, current, by, deps) {
 	if (inputName === RESERVED_VIEW_NAME) {
 		throw new ViewError("RESERVED_NAME", `"all" is reserved — it is zones' all-variants key`, { field: "name" });
 	}
-	if (op === "create" && live.some((row) => row?.name === inputName)) {
+	if (isNameTaken(live, inputName, op === "create")) {
 		throw new ViewError("NAME_TAKEN", `a view named "${inputName}" already exists`, { field: "name" });
 	}
 
@@ -268,7 +268,7 @@ export function validateViewWrite(mutation, current, by, deps) {
 			} else {
 				for (const source of sources) {
 					const wasThere = isAnySources(current?.match?.sources ?? []) || (current?.match?.sources ?? []).includes(source);
-					const wide = source === "*" || source === "0.0.0.0/0" || source === "::/0" || isBroad(parseCidr(source), privateTable);
+					const wide = isAnyAddress(source) || isBroad(parseCidr(source), privateTable);
 					if (wide && !wasThere) {
 						why = `adding ${source} makes the view public-recursive`;
 						break;
@@ -303,7 +303,7 @@ function validateDelete(mutation, current, deps) {
 	if (!current || typeof current.name !== "string") {
 		throw new ViewError("VIEW_NOT_FOUND", "the view is not stored", { field: "name" });
 	}
-	if (deps?.defaultRow?.view === current.name) {
+	if (isDefaultView(deps?.defaultRow, current.name)) {
 		throw new ViewError("DEFAULT_DELETE", `"${current.name}" is the default view — point the default at another view first`, { field: "name", view: current.name });
 	}
 	if (deps?.unanswered) {

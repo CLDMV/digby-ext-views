@@ -39,3 +39,24 @@ export const FALLBACK_VIEW_NAME = "(fallback)";
 export function isViewName(name) {
 	return typeof name === "string" && VIEW_NAME.test(name);
 }
+
+/**
+ * Is the name of a new view already held? Only a create can be refused: an update keeps the name it has.
+ * @param {object[]} views - the live views
+ * @param {unknown} name - the name asked for
+ * @param {boolean} create
+ * @returns {boolean}
+ */
+export function isNameTaken(views, name, create) {
+	return create === true && Array.isArray(views) && views.some((view) => view?.name === name);
+}
+
+/**
+ * Is `name` the view the default row names? A view with no name is never it.
+ * @param {{ view?: string }|null|undefined} defaultRow
+ * @param {unknown} name
+ * @returns {boolean}
+ */
+export function isDefaultView(defaultRow, name) {
+	return typeof name === "string" && defaultRow?.view === name;
+}
