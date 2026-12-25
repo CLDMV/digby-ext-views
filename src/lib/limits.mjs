@@ -91,15 +91,17 @@ export const CONTROL_CHARS = /[\u0000-\u0008\u000a-\u001f\u007f-\u009f]/;
 
 /**
  * Stored text as a message repeats it. A damaged row's text can be anything: no control character, the tab included, and
- * no more than `limit` characters, with "…" where it was cut.
+ * no longer than `limit` (in UTF-16 units, as health counts), the "…" of a cut one with them.
  * @param {unknown} value
  * @param {number} limit
  * @returns {string} "" when there is nothing to show
  */
 export function shownText(value, limit) {
 	if (typeof value !== "string") return "";
-	const characters = Array.from(value.replace(/[\u0000-\u001f\u007f-\u009f]/g, "").trim());
-	return characters.length > limit ? `${characters.slice(0, limit).join("")}…` : characters.join("");
+	const text = value.replace(/[\u0000-\u001f\u007f-\u009f]/g, "").trim();
+	if (text.length <= limit) return text;
+	// a first half of a surrogate pair left at the end goes too
+	return `${text.slice(0, limit - 1).replace(/[\ud800-\udbff]$/, "")}…`;
 }
 
 /**

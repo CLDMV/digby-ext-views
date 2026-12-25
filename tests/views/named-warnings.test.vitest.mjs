@@ -12,6 +12,7 @@ import { describe, expect, it } from "vitest";
 import { checkViews } from "../../src/lib/check.mjs";
 import { compileViews } from "../../src/lib/compile-run.mjs";
 import { keptViews } from "../../src/lib/view-set.mjs";
+import { skippedOf } from "../../src/lib/findings.mjs";
 import { orderedRows } from "../../src/view/views/page.mjs";
 
 const view = (name, over = {}) => ({
@@ -59,8 +60,8 @@ describe.each(PASSES)("%s: a damaged view is named", (_pass, run) => {
 
 	it.each([
 		["40 characters stay whole", "A".repeat(40), "A".repeat(40)],
-		["41 are cut", "A".repeat(41), `${"A".repeat(40)}…`],
-		["a pair of surrogates is not split", `${"A".repeat(39)}\u{1f600}B`, `${"A".repeat(39)}\u{1f600}…`]
+		["41 are cut, the mark inside the 40", "A".repeat(41), `${"A".repeat(39)}…`],
+		["a pair of surrogates is not split", `${"A".repeat(38)}\u{1f600}BB`, `${"A".repeat(38)}…`]
 	])("with its name cut: %s", async (_title, name, shown) => {
 		const [message] = await stored([damaged(name, "a")]);
 		expect(message).toBe(`view "${shown}" (number 1 in the list) fails rule BAD_NAME and is skipped`);
@@ -108,5 +109,17 @@ describe("the set that is compiled, asked without the stored rows", () => {
 		const views = Array.from({ length: 65 }, (_, i) => view(`v${String(i).padStart(2, "0")}`, { order: i }));
 		const out = keptViews({ views, defaultRow: null, publicRecursion: false, privateTable: [] });
 		expect(said(out.warnings, "TOO_MANY")).toEqual(['view "v64" (number 65 in the list) is outside the 64-view budget and is skipped']);
+	});
+});
+
+describe("the health finding's name, by the same function", () => {
+	const named = (name) => skippedOf([], [{ code: "BAD_STORED_VIEW", id: "a", rule: "BAD_NAME" }], [{ id: "a", name }], "at")[0].name;
+
+	it.each([
+		["without control characters", "Bad\u0000\n\tName", "BadName"],
+		["the id when nothing is left", " \u0000 ", "a"],
+		["cut to what health takes, the mark inside", "n".repeat(501), `${"n".repeat(499)}…`]
+	])("%s", (_title, name, shown) => {
+		expect(named(name)).toBe(shown);
 	});
 });

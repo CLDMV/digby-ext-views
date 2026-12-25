@@ -18,6 +18,8 @@
  * run failed, `views.skipped` for each stored view a compile left out. Two pure functions: no clock, no store, no `self`.
  */
 
+import { shownText } from "./limits.mjs";
+
 /** The warnings that leave a view out, and the reason each gives its finding. */
 const REASONS = { BAD_STORED_VIEW: "damaged", TOO_MANY: "limit" };
 
@@ -43,8 +45,8 @@ export function skippedOf(before, warnings, rows, at) {
 		if (!Object.hasOwn(REASONS, warning.code)) continue;
 		const id = typeof warning.id === "string" && warning.id !== "" ? warning.id.slice(0, SUBJECT_LIMIT) : "unknown";
 		if (left.has(id)) continue;
-		const name = names.get(warning.id);
-		left.set(id, { id, name: typeof name === "string" && name !== "" ? name.slice(0, TEXT_LIMIT) : id, rule: warning.rule ?? warning.code, reason: REASONS[warning.code], since: since.get(id) ?? at });
+		const name = shownText(names.get(warning.id), TEXT_LIMIT);
+		left.set(id, { id, name: name === "" ? id : name, rule: warning.rule ?? warning.code, reason: REASONS[warning.code], since: since.get(id) ?? at });
 	}
 	return [...left.values()];
 }
