@@ -52,9 +52,9 @@ export function isAnyAddress(source) {
 	return source === "*" || source === "0.0.0.0/0" || source === "::/0";
 }
 
-/** Does a source list match any address? */
+/** Does a source list match any address? A damaged stored view may hold something that is no list: that matches none. */
 export function matchesAnyAddress(sources) {
-	return sources.some(isAnyAddress);
+	return Array.isArray(sources) && sources.some(isAnyAddress);
 }
 
 /**
