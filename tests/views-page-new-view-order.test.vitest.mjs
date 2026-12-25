@@ -94,6 +94,12 @@ describe("a new view", () => {
 		const host = part(document, "views-editor-name");
 		const input = host.querySelector("input") ?? host;
 		input.focus();
+		// The source's own refresh is still waiting and would pick this name up: let it pass, then take the name away.
+		typeInto(input, "named-first");
+		await until(() => shown().includes("loses an exact tie"));
+		typeInto(input, "");
+		await until(() => shown().includes("needs a name"));
+		expect(shown()).toContain("needs a name");
 		typeInto(input, "named-last");
 		input.setSelectionRange(2, 2);
 		await until(() => shown().includes("loses an exact tie"));
