@@ -139,7 +139,8 @@ export function nextOrder(rows) {
 export function storedSources(raw) {
 	let sources = ["*"];
 	if (!isAnySources(raw)) {
-		const canonical = raw.map((source) => (source === "*" ? "*" : parseCidr(source).canonical));
+		// Array.from and not map: a hole in the list is an entry that does not parse
+		const canonical = Array.from(raw, (source) => (source === "*" ? "*" : parseCidr(source).canonical));
 		// Exactly one 0.0.0.0/0 plus one ::/0 collapses to the token (§2.4). A doubled /0 of either family, or the v4
 		// /0 beside the mapped ::ffff:0:0/96 (which canonicalizes to the v4 /0), is NOT the pair: it falls through to
 		// the duplicate check, because collapsing it would widen the view into the other family.
