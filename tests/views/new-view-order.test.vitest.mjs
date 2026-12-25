@@ -34,7 +34,7 @@ describe("a new view's order", () => {
 	it.each([
 		["10 with no views", [], 10],
 		["10 after the highest", [{ order: 20 }, { order: 5 }], 30],
-		["counting only whole numbers", [{ order: 2.5 }, { order: "90" }, {}, null, { order: 7 }], 17],
+		["counting only whole numbers", [{ order: 70.5 }, { order: "90" }, {}, null, { order: 7 }], 17],
 		["never over the highest there is", [{ order: limits.ORDER_MAX - 3 }], limits.ORDER_MAX]
 	])("is %s", (_title, rows, order) => {
 		expect(limits.nextOrder(rows)).toBe(order);
