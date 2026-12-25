@@ -77,9 +77,10 @@ describe("views made offline", () => {
 	it("are listed last, in the order they were made", async () => {
 		await add("zulu", TAKEN); // the names sort against the order of creation
 		await add("echo", "10.0.77.0/24");
-		await until(() => queued().length === 2);
+		await add("mike", "10.0.78.0/24");
+		await until(() => queued().length === 3);
 		ids = Object.fromEntries(queued().map((write) => [write.fields.name, write.id]));
-		expect(names(rig.page)).toEqual([...START, "zulu", "echo"]);
+		expect(names(rig.page)).toEqual([...START, "zulu", "echo", "mike"]);
 	});
 
 	it("are judged by the editor where they are listed", async () => {
@@ -88,23 +89,28 @@ describe("views made offline", () => {
 	});
 
 	it("are not written by a move of other rows", async () => {
-		expect(await raise("carol", ["alpha", "carol", "bravo", "delta", "zulu", "echo"])).toEqual(["bravo", "carol"]);
+		expect(await raise("carol", ["alpha", "carol", "bravo", "delta", "zulu", "echo", "mike"])).toEqual(["bravo", "carol"]);
+	});
+
+	it("leave an earlier one where it is when later ones are moved", async () => {
+		expect(await raise("mike", ["alpha", "carol", "bravo", "delta", "zulu", "mike", "echo"])).toEqual(["echo", "mike"]);
 	});
 
 	it("are written with exactly the rows passed when moved", async () => {
-		expect(await raise("echo", ["alpha", "carol", "bravo", "delta", "echo", "zulu"])).toEqual(["echo", "zulu"]);
-		expect(await raise("echo", ["alpha", "carol", "bravo", "echo", "delta", "zulu"])).toEqual(["delta", "echo"]);
+		expect(await raise("echo", ["alpha", "carol", "bravo", "delta", "zulu", "echo", "mike"])).toEqual(["echo", "mike"]);
+		expect(await raise("echo", ["alpha", "carol", "bravo", "delta", "echo", "zulu", "mike"])).toEqual(["echo", "zulu"]);
+		expect(await raise("echo", ["alpha", "carol", "bravo", "echo", "delta", "zulu", "mike"])).toEqual(["delta", "echo"]);
 	});
 
 	it("keep their places, and the editor its warnings, once the server has numbered them", async () => {
-		const shown = ["alpha", "carol", "bravo", "echo", "delta", "zulu"];
+		const shown = ["alpha", "carol", "bravo", "echo", "delta", "zulu", "mike"];
 		rig.r.setOnline(true);
 		await until(() => rig.outbox().length === 0);
 		await rig.t.scheduler.run("digby-ext-views.compile.changed");
 		await rig.r.catchUp();
 		expect(rig.outbox()).toEqual([]);
 		expect(rig.storedOrder()).toEqual(shown);
-		expect(new Set(rig.rows("view").map((row) => row.order)).size).toBe(6);
+		expect(new Set(rig.rows("view").map((row) => row.order)).size).toBe(7);
 		await until(() => JSON.stringify(names(rig.page)) === JSON.stringify(shown));
 		expect(names(rig.page)).toEqual(shown);
 		expect(await warningsOf("zulu")).toBe(before);

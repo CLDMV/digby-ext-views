@@ -33,6 +33,18 @@ describe("a view with no number yet", () => {
 		expect(limits.numberedViews(null)).toEqual([]);
 	});
 
+	it("keeps its place when a move numbers views made after it", () => {
+		const three = [row("a", 10), row("n1"), row("n2"), row("n3")];
+		const { writes, after } = move(three, "n3", 2);
+		expect(writes).toEqual({ n3: 30, n2: 40 });
+		expect(orders(after)).toEqual({ a: 10, n1: 20, n2: 40, n3: 30 });
+		expect(listOf(after)).toEqual(["a", "n1", "n3", "n2"]);
+	});
+
+	it("comes after a stored view made later elsewhere", () => {
+		expect(orders([row("a", 10), { ...row("z", 50), rowVersion: 1 }, row("n1")])).toEqual({ a: 10, z: 50, n1: 60 });
+	});
+
 	it("is the only kind numbered: a damaged order stays, and stays first", () => {
 		for (const damaged of [Number.NaN, "7", null]) {
 			const rows = [row("a", 10), row("broken", damaged), row("new")];
@@ -72,6 +84,11 @@ describe("a view with no number yet", () => {
 		const { writes, after } = move([row("a", 10), row("b", 10), row("c", 30), row("d", 30), row("n1")], "b", 0);
 		expect(writes).toEqual({ b: 9, a: 16, c: 23 });
 		expect(listOf(after)).toEqual(["b", "a", "c", "d", "n1"]);
+	});
+
+	it("never gets the rows before it numbered above the highest there is", () => {
+		const { writes } = move([row("a", 2_000_000), row("b", 2_000_000), row("c", 3_000_000)], "b", 0);
+		expect(writes).toEqual({ b: 999_990, a: 1_000_000 });
 	});
 
 	it("is not written when the stored numbers leave no room under the highest", () => {

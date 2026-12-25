@@ -11,7 +11,7 @@
  * runs it directly and the page's wiring only renders what it answers.
  */
 
-import { orderedViews } from "../../lib/limits.mjs";
+import { orderedViews, ORDER_MAX } from "../../lib/limits.mjs";
 import { isDefaultView } from "../../lib/names.mjs";
 
 /** The rows in display order: by `order`, then by name (§16's ordered list). */
@@ -21,13 +21,13 @@ export function orderedRows(rows) {
 
 /** New numbers for a moved list whose old ones are no use. The rows after `last`, the last place the move touched, keep
  * theirs where they are whole and ascending: a row that did not move is then not written, one made offline above all
- * (CLDMV/digby#128). The rows before them end on the highest number they had, in steps of 10 or less, so the number the
- * server gives a waiting row stays the one shown. With no such rows, or no room below them: 10, 20, 30. */
+ * (CLDMV/digby#128). The rows before them end on the highest number they had, in steps of 10 or less, so a waiting row
+ * stays where it is shown. With no such rows, or no room below them: 10, 20, 30. */
 function freshNumbers(ordered, last) {
 	let good = ordered.length; // from here on the numbers are whole and ascending
 	while (good > 0 && Number.isInteger(ordered[good - 1].order) && (good === ordered.length || ordered[good - 1].order < ordered[good].order)) good--;
 	for (let kept = Math.max(good, last + 1); kept < ordered.length; kept++) {
-		const top = Math.max(kept, ...ordered.slice(0, kept).map((row) => row.order).filter(Number.isInteger));
+		const top = Math.min(ORDER_MAX, Math.max(kept, ...ordered.slice(0, kept).map((row) => row.order).filter(Number.isInteger)));
 		const step = Math.min(10, Math.floor(top / kept)); // 1 or more: top is never under kept
 		if (top < ordered[kept].order) return ordered.map((row, i) => (i < kept ? top - (kept - 1 - i) * step : row.order));
 	}
