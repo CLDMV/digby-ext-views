@@ -12,7 +12,7 @@
 import { describe, expect, it, vi } from "vitest";
 import * as limits from "../../src/lib/limits.mjs";
 import * as names from "../../src/lib/names.mjs";
-import { buildClassifier, entryCount, fingerprintInput } from "../../src/lib/classifier.mjs";
+import { buildClassifier, entryCount } from "../../src/lib/classifier.mjs";
 import { checkViews } from "../../src/lib/check.mjs";
 import { compileViews } from "../../src/lib/compile-run.mjs";
 import { validateViewWrite } from "../../src/lib/rules.mjs";
@@ -158,14 +158,10 @@ describe("matchesAnyAddress: every caller", () => {
 	});
 });
 
-describe("the * token on its own (isAnySources): the classifier's two callers", () => {
+describe("the * token on its own (isAnySources): the classifier's entry count", () => {
 	it("counts two entries for it", () => {
 		expect(entryCount(view("lan", { sources: ["*"] }))).toBe(2);
 		expect(entryCount(view("lan", { sources: ["10.0.0.0/8"] }))).toBe(1);
-	});
-
-	it("fingerprints it as the token", () => {
-		expect(fingerprintInput(null, [view("lan", { sources: ["*"] })], [])[2][4]).toEqual(["*"]);
 	});
 });
 

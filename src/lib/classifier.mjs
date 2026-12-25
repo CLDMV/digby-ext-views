@@ -326,7 +326,7 @@ export function fingerprintInput(defaultName, views, privateEntries) {
 				view.order,
 				view.effectiveRecursion === true,
 				view.internal === true,
-				isAnySources(sources) ? ["*"] : [...sources].sort(),
+				[...sources].sort(),
 				[...(view.match?.listeners ?? [])].sort()
 			];
 		})
