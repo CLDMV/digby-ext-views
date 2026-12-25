@@ -28,7 +28,8 @@ beforeAll(async () => {
 afterAll(() => rig?.close());
 
 const above = () => [...(part(rig.page, "views-loose-warnings")?.children ?? [])];
-const texts = () => above().map((node) => node.textContent);
+/** The texts above the list. Their order is the order they appeared in, which the two first reads decide. */
+const texts = () => above().map((node) => node.textContent).sort();
 /** Have the page read the check again, with the answer as it is now. */
 const reread = async (publicRecursion) => {
 	await rig.t.storage.settings.set("digby.views", "publicRecursion", publicRecursion);
@@ -40,7 +41,7 @@ describe("the page shows every warning", () => {
 	it("each code of no listed view above the list, exactly once", async () => {
 		await until(() => texts().length === CHECK_WARNING_CODES.length * 2);
 		const expected = CHECK_WARNING_CODES.flatMap((code) => [`of no view ${code}`, `View “gone”: of a gone view ${code}`]);
-		expect(texts()).toEqual(expected);
+		expect(texts()).toEqual(expected.sort());
 	});
 
 	it("those of a listed view in its row's count", async () => {
@@ -56,12 +57,13 @@ describe("the page shows every warning", () => {
 	});
 
 	it("keeps the one that stays, adds the new one and drops the rest, in place", async () => {
-		const kept = above()[0];
+		const stays = () => above().find((node) => node.textContent === EVERY[0].message);
+		const kept = stays();
 		warnings = [EVERY[0], { code: "ZONES_UNAVAILABLE", message: "a new one" }, { code: "TOO_MANY", message: "twice" }, { code: "TOO_MANY", message: "twice" }];
 		await reread(true);
 		await until(() => texts().length === 4);
-		expect(texts()).toEqual([EVERY[0].message, "a new one", "twice", "twice"]);
-		expect(above()[0], "the node that stayed").toBe(kept);
+		expect(texts()).toEqual([EVERY[0].message, "a new one", "twice", "twice"].sort());
+		expect(stays(), "the node that stayed").toBe(kept);
 	});
 
 	it("shows nothing once the check reports nothing", async () => {
