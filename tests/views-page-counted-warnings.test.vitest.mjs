@@ -28,7 +28,9 @@ describe("a forward zone of a view with recursion off", () => {
 		await until(() => part(document, "views-editor-recursion"));
 		expect(shown()).not.toContain(TEXT);
 		warnings = [{ code: "FORWARD_VIEW_NO_RECURSION", view: "public", zone: "example.net.", message: "of the server" }];
-		await rig.t.storage.settings.set("digby.views", "publicRecursion", true);
+		// a view write and not a setting: the editor judges its draft again for a setting anyway
+		const lan = rig.rows("view").find((row) => row.name === "lan");
+		await rig.apply({ recordType: "view", op: "update", id: lan.id, fields: { description: "the office lan" } });
 		await rig.t.scheduler.run("digby-ext-views.compile.changed");
 		await rig.r.catchUp();
 		await until(() => shown().includes(TEXT));
