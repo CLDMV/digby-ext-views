@@ -12,7 +12,9 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createViewsRig, names, part, rowOf, until } from "./helpers/views-rig.mjs";
 import { CHECK_WARNING_CODES } from "../src/lib/check.mjs";
 
-const EVERY = CHECK_WARNING_CODES.flatMap((code) => [
+/** The check's codes, and one it does not have yet: the page shows a warning whatever its code. */
+const CODES = [...CHECK_WARNING_CODES, "A_LATER_CODE"];
+const EVERY = CODES.flatMap((code) => [
 	{ code, message: `of no view ${code}` },
 	{ code, view: "gone", message: `of a gone view ${code}` },
 	{ code, view: "public", message: `of public ${code}` }
@@ -39,13 +41,13 @@ const reread = async (publicRecursion) => {
 
 describe("the page shows every warning", () => {
 	it("each code of no listed view above the list, exactly once", async () => {
-		await until(() => texts().length === CHECK_WARNING_CODES.length * 2);
-		const expected = CHECK_WARNING_CODES.flatMap((code) => [`of no view ${code}`, `View “gone”: of a gone view ${code}`]);
+		await until(() => texts().length === CODES.length * 2);
+		const expected = CODES.flatMap((code) => [`of no view ${code}`, `View “gone”: of a gone view ${code}`]);
 		expect(texts()).toEqual(expected.sort());
 	});
 
 	it("those of a listed view in its row's count", async () => {
-		const count = () => [...(rowOf(rig.page, "public")?.querySelectorAll("*") ?? [])].some((node) => node.textContent === String(CHECK_WARNING_CODES.length));
+		const count = () => [...(rowOf(rig.page, "public")?.querySelectorAll("*") ?? [])].some((node) => node.textContent === String(CODES.length));
 		await until(count);
 		expect(count(), "a badge with the count").toBe(true);
 	});
