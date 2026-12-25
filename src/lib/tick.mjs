@@ -182,7 +182,7 @@ export function createTick({ query, apply, push, readSetting, announceStatus = (
 						sync(); // the status owes the retry too: dirty again, for the whole backoff
 					}
 					backoffUntil = now() + BACKOFF_MS;
-					recordFault("the compile pass failed; the last snapshot keeps serving and the tick retries after the backoff", push ? err.cause : err, push);
+					recordFault(push ? "the server did not take the views; the tick retries after the backoff" : "the compile pass failed; the tick retries after the backoff", push ? err.cause : err, push);
 					settle(seq, err, null);
 				}
 			);

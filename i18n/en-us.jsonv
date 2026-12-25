@@ -66,16 +66,16 @@
 			},
 			skipped: {
 				page: {
-					damaged: "The stored view {id} is damaged and is ignored (rule {rule}). Some devices may see other names than they should.",
-					limit: "The stored view {id} is over the limit and is ignored (rule {rule}). Some devices may see other names than they should."
+					damaged: "The view “{name}” is damaged and is ignored (rule {rule}, record {id}). Some devices may see other names than they should.",
+					limit: "The view “{name}” is over the limit and is ignored (record {id}). Some devices may see other names than they should."
 				},
 				message: {
 					damaged: "One of the rules about who sees what can't be used and is ignored. Some devices may see other names than they should.",
 					limit: "One of the rules about who sees what can't be used and is ignored. Some devices may see other names than they should."
 				},
 				steps: {
-					damaged: "Open the Views page, find the view and correct it, then save it.",
-					limit: "Open the Views page and use fewer views, or fewer sources in each, until all of them fit."
+					damaged: "Open the Views page, correct the view “{name}” and save it. If it can't be corrected there, add a new view with the same sources and listeners.",
+					limit: "Digby takes the default view first, then the others from the top of the list, up to 64, and ignores the rest. Open the Views page and move the views you need most further up. Fewer sources or listeners in a view can make room too. A view can't be removed on that page yet."
 				}
 			}
 		},

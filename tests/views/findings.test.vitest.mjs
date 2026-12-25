@@ -85,7 +85,7 @@ function rig({ views = [PUBLIC], defaults = [DEFAULT] } = {}) {
 }
 
 const pushFinding = (weight, reason, since, error) => ({ code: "views.push", subject: "views", weight, since: iso(since), reason, values: { error: expect.stringContaining(error) }, link: "views" });
-const skippedFinding = (since, extra = {}) => ({ code: "views.skipped", subject: "v-damaged", weight: "risk", since: iso(since), reason: "damaged", values: { id: "v-damaged", rule: "BAD_NAME" }, link: "views", ...extra });
+const skippedFinding = (since, extra = {}) => ({ code: "views.skipped", subject: "v-damaged", weight: "risk", since: iso(since), reason: "damaged", values: { id: "v-damaged", name: "Not A Name", rule: "BAD_NAME" }, link: "views", ...extra });
 
 describe("views.push (CLDMV/digby#18)", () => {
 	it("row 1: nothing has failed: no finding, fresh, marked dirty, or with a run on its way", async () => {
@@ -110,6 +110,8 @@ describe("views.push (CLDMV/digby#18)", () => {
 		read.control.failRead = "the store is not ready";
 		await read.tick.run();
 		expect(await findings()).toEqual([pushFinding("outage", "start", T, "the store is not ready")]);
+		// Nothing was serving yet, so the text must not say that something still is.
+		expect((await findings())[0].values.error).not.toContain("keeps serving");
 	});
 
 	it("row 2b: a long text is cut to what health accepts", async () => {
@@ -119,8 +121,10 @@ describe("views.push (CLDMV/digby#18)", () => {
 		const [found] = await findings();
 		expect(found.values.error).toHaveLength(500);
 		const { skippedOf } = await lib();
-		const [entry] = skippedOf([], [{ code: "BAD_STORED_VIEW", id: "i".repeat(300), rule: "BAD_NAME" }], iso(T));
+		const id = "i".repeat(300);
+		const [entry] = skippedOf([], [{ code: "BAD_STORED_VIEW", id, rule: "BAD_NAME" }], [{ id, name: "n".repeat(2000) }], iso(T));
 		expect(entry.id).toHaveLength(200);
+		expect(entry.name).toHaveLength(500);
 	});
 
 	it("row 3: after the server has views, a failure is a risk: compile, then push", async () => {
@@ -243,22 +247,24 @@ describe("views.skipped (CLDMV/digby#18)", () => {
 		const many = Array.from({ length: 64 }, (_, i) => sound(i + 1));
 		const { tick } = rig({ views: [PUBLIC, ...many] });
 		await tick.run();
-		expect(await findings()).toEqual([{ code: "views.skipped", subject: "v-64", weight: "risk", since: iso(T), reason: "limit", values: { id: "v-64", rule: "TOO_MANY" }, link: "views" }]);
+		expect(await findings()).toEqual([{ code: "views.skipped", subject: "v-64", weight: "risk", since: iso(T), reason: "limit", values: { id: "v-64", name: "net64", rule: "TOO_MANY" }, link: "views" }]);
 	});
 
 	it("row 10b: a stored view that fails a rule of its own is damaged, also when the rule is TOO_MANY", async () => {
 		const listeners = Array.from({ length: 33 }, (_, i) => `l${i}`);
 		const { tick } = rig({ views: [PUBLIC, row("v-wide", "wide", { match: { sources: ["10.0.1.0/24"], listeners, networks: [] } })] });
 		await tick.run();
-		expect(await findings()).toEqual([{ code: "views.skipped", subject: "v-wide", weight: "risk", since: iso(T), reason: "damaged", values: { id: "v-wide", rule: "TOO_MANY" }, link: "views" }]);
+		expect(await findings()).toEqual([{ code: "views.skipped", subject: "v-wide", weight: "risk", since: iso(T), reason: "damaged", values: { id: "v-wide", name: "wide", rule: "TOO_MANY" }, link: "views" }]);
 	});
 
 	it("row 10c: rows without an id are one entry, and the other warnings are none", async () => {
 		const { skippedOf } = await lib();
 		const warnings = [{ code: "BAD_STORED_VIEW", rule: "BAD_NAME" }, { code: "BAD_STORED_VIEW", rule: "BAD_VIEW" }];
-		expect(skippedOf([], warnings, "at")).toEqual([{ id: "unknown", rule: "BAD_NAME", reason: "damaged", since: "at" }]);
+		expect(skippedOf([], warnings, [null, { name: "a" }], "at")).toEqual([{ id: "unknown", name: "unknown", rule: "BAD_NAME", reason: "damaged", since: "at" }]);
 		const others = ["NO_DEFAULT", "NO_VIEWS", "BAD_PRIVATE_RANGE", "RECURSION_SUPPRESSED"].map((code) => ({ code, view: "public" }));
-		expect(skippedOf([], others, "at")).toEqual([]);
+		expect(skippedOf([], others, [], "at")).toEqual([]);
+		const nameless = [{ code: "BAD_STORED_VIEW", id: "v-1", rule: "BAD_NAME" }];
+		expect(skippedOf([], nameless, [{ id: "v-1", name: 7 }], "at")).toEqual([{ id: "v-1", name: "v-1", rule: "BAD_NAME", reason: "damaged", since: "at" }]);
 	});
 
 	it("row 11: a run that fails while a view is left out reports both", async () => {
@@ -393,7 +399,7 @@ describe("the answer and the status (CLDMV/digby#18)", () => {
 			...of({ served: null, lastFault: fault }),
 			...of({ lastFault: fault }),
 			...of({ lastFault: { ...fault, push: true } }),
-			...of({ skipped: [{ id: "a", rule: "BAD_NAME", reason: "damaged", since: iso(T) }, { id: "b", rule: "TOO_MANY", reason: "limit", since: iso(T) }] })
+			...of({ skipped: [{ id: "a", name: "a", rule: "BAD_NAME", reason: "damaged", since: iso(T) }, { id: "b", name: "b", rule: "TOO_MANY", reason: "limit", since: iso(T) }] })
 		];
 		expect(all.map((found) => `${found.code}.${found.reason}`)).toEqual(["views.push.start", "views.push.compile", "views.push.push", "views.skipped.damaged", "views.skipped.limit"]);
 		const folder = new URL("../../i18n/", import.meta.url);

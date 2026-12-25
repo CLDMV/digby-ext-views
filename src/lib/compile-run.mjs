@@ -131,7 +131,7 @@ export async function compileViews({ query, readSetting, now = () => new Date(),
 	warnings.push(...built.warnings);
 
 	// What the status says about this compile. The list of the views it left out keeps the times of the list before it.
-	const record = (at) => ({ warnings, skipped: skippedOf(statusNow().skipped, warnings, at) });
+	const record = (at) => ({ warnings, skipped: skippedOf(statusNow().skipped, warnings, Array.isArray(rows) ? rows : [], at) });
 
 	// Step 9 — the fingerprint (§5): unchanged → update the status's warnings and stop. No swap, and no push unless
 	// pushPending is already set (the tick's step 4 handles that on its own).

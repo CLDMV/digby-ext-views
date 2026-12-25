@@ -30,18 +30,21 @@ const TEXT_LIMIT = 500;
  * comes back later counts anew.
  * @param {ReadonlyArray<{ id: string, since: string }>} before - the list of the compile before this one
  * @param {ReadonlyArray<{ code: string, id?: string, rule?: string }>} warnings - this compile's warnings
+ * @param {object[]} rows - the stored views this compile read, for the names people know them by
  * @param {string} at - this compile's time
- * @returns {Array<{ id: string, rule: string, reason: string, since: string }>} one entry per id; the rows without an id
- *   are one entry, `unknown`
+ * @returns {Array<{ id: string, name: string, rule: string, reason: string, since: string }>} one entry per id; the rows without an id
+ *   are one entry, `unknown`. A view without a usable name goes by its id
  */
-export function skippedOf(before, warnings, at) {
+export function skippedOf(before, warnings, rows, at) {
 	const since = new Map(before.map((entry) => [entry.id, entry.since]));
+	const names = new Map(rows.filter((row) => typeof row?.id === "string").map((row) => [row.id, row.name]));
 	const left = new Map();
 	for (const warning of warnings) {
 		if (!Object.hasOwn(REASONS, warning.code)) continue;
 		const id = typeof warning.id === "string" && warning.id !== "" ? warning.id.slice(0, SUBJECT_LIMIT) : "unknown";
 		if (left.has(id)) continue;
-		left.set(id, { id, rule: warning.rule ?? warning.code, reason: REASONS[warning.code], since: since.get(id) ?? at });
+		const name = names.get(warning.id);
+		left.set(id, { id, name: typeof name === "string" && name !== "" ? name.slice(0, TEXT_LIMIT) : id, rule: warning.rule ?? warning.code, reason: REASONS[warning.code], since: since.get(id) ?? at });
 	}
 	return [...left.values()];
 }
@@ -67,8 +70,8 @@ export function findingsOf(status) {
 			link: "views"
 		});
 	}
-	for (const { id, rule, reason, since } of status.skipped) {
-		list.push({ code: "views.skipped", subject: id, weight: "risk", since, reason, values: { id, rule }, link: "views" });
+	for (const { id, name, rule, reason, since } of status.skipped) {
+		list.push({ code: "views.skipped", subject: id, weight: "risk", since, reason, values: { id, name, rule }, link: "views" });
 	}
 	return list;
 }
