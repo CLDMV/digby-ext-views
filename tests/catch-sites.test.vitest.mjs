@@ -40,8 +40,7 @@ const files = listSources(SRC);
  */
 const EXEMPT = [
 	{ file: "tick.mjs", fn: "run", label: "the tick's rejection handler (§9.3, exemption 1) — a fault (a rejected read, a refused seed, a failed push) keeps the last good snapshot serving, re-marks dirty, records the fault and sets the 5 s backoff." },
-	{ file: "compile-run.mjs", fn: "compileViews", label: "the stored-row skip (§9.3, exemption 3) — a stored row that fails its shape rules is skipped with a BAD_STORED_VIEW warning and the rest of the views still compile." },
-	{ file: "check.mjs", fn: "checkViews", label: "the stored-row skip (§9.3, exemption 3) — a stored row that fails its shape rules is skipped with a BAD_STORED_VIEW warning and the rest of the views still compile." },
+	{ file: "view-set.mjs", fn: "readStoredViews", label: "the stored-row skip (§9.3, exemption 3) — a stored row that fails its shape rules is skipped with a BAD_STORED_VIEW warning and the rest of the views still compile." },
 	{ file: "cidr.mjs", fn: "parsePrivateTable", label: "the private-range entry skip (§9.3, exemption 4) — a table entry the parser refuses is skipped with a BAD_PRIVATE_RANGE warning and the rest of the table parses." },
 	{ file: "main.mjs", fn: "moveRow", label: "the move writes' LOCAL rejection (§9.3 kind 5) — a page notice keyed by the code; the state stands; a server refusal never reaches a facade write (the row's record banner shows it)." },
 	{ file: "main.mjs", fn: "setDefault", label: "the default write's LOCAL rejection (§9.3 kind 5) — a page notice keyed by the code; a server refusal never reaches a facade write (the singleton's mounted record banner shows it)." }

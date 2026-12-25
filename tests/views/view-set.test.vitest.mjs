@@ -10,7 +10,7 @@
  */
 
 import { describe, expect, it } from "vitest";
-import { keptViews } from "../../src/lib/view-set.mjs";
+import { keptViews, readStoredViews } from "../../src/lib/view-set.mjs";
 import { checkViews } from "../../src/lib/check.mjs";
 import { compileViews } from "../../src/lib/compile-run.mjs";
 
@@ -45,6 +45,30 @@ const STORES = [
 	["recursion the switch suppresses", [view("wan", { recursion: true })], { view: "wan" }, false, ["wan"], "wan", [["RECURSION_SUPPRESSED", "wan"]]],
 	["only true turns the switch on", [view("wan", { recursion: true })], { view: "wan" }, "true", ["wan"], "wan", [["RECURSION_SUPPRESSED", "wan"]]]
 ];
+
+describe("readStoredViews", () => {
+	it("keeps the readable rows and names each damaged one", () => {
+		const out = readStoredViews([view("lan"), { id: "id-bad", name: "Bad" }, view("guest")]);
+		expect(out.views.map((v) => v.name)).toEqual(["lan", "guest"]);
+		expect(out.warnings.map((w) => [w.code, w.id, w.rule])).toEqual([["BAD_STORED_VIEW", "id-bad", "BAD_NAME"]]);
+	});
+
+	it("takes what is not a list as no rows", () => {
+		expect(readStoredViews(null)).toEqual({ views: [], warnings: [] });
+	});
+
+	const damaged = [view("lan"), { id: "id-bad", name: "Bad" }];
+	const skipped = (warnings) => warnings.filter((w) => w.code === "BAD_STORED_VIEW").map((w) => w.id);
+
+	it("check says so", () => {
+		expect(skipped(checkViews({ rows: damaged, defaultRow: null, publicRecursion: false, privateRanges: [], references: null }).warnings)).toEqual(["id-bad"]);
+	});
+
+	it("the compile says so", async () => {
+		const out = await compileViews({ query: async (type) => (type === "view" ? damaged : []), readSetting: async (name) => (name === "privateRanges" ? [] : false) });
+		expect(skipped(out.warnings)).toEqual(["id-bad"]);
+	});
+});
 
 describe("keptViews", () => {
 	it.each(STORES)("%s", (_title, rows, defaultRow, publicRecursion, kept, defaultName, warnings) => {

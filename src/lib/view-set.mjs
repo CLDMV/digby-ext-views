@@ -4,12 +4,32 @@
  */
 
 /**
- * @fileoverview From the readable stored views to the set that is compiled (CLDMV/digby#15 §6.4 steps 4-7), for the
+ * @fileoverview From the stored views to the set that is compiled (CLDMV/digby#15 §6.4 steps 3-7), for the
  * compile pass and for check: host-free and browser-safe, because the page runs check.
  */
 
 import { entryCount } from "./classifier.mjs";
-import { compareViews, effectiveRecursionOf, ENTRY_LIMIT, VIEW_LIMIT } from "./limits.mjs";
+import { compareViews, effectiveRecursionOf, ENTRY_LIMIT, normalizeStored, VIEW_LIMIT } from "./limits.mjs";
+
+/**
+ * The stored rows that can be read, normalized. A damaged one is left out with BAD_STORED_VIEW { id, rule }: only a
+ * write outside validate can store one.
+ * @param {unknown} rows - the stored `view` rows
+ * @returns {{ views: object[], warnings: object[] }}
+ */
+export function readStoredViews(rows) {
+	const views = [];
+	const warnings = [];
+	for (const row of Array.isArray(rows) ? rows : []) {
+		try {
+			views.push(normalizeStored(row));
+		// catch-exempt: the stored-row skip (§9.3, exemption 3) — a stored row that fails its shape rules is skipped with a BAD_STORED_VIEW warning and the rest of the views still compile.
+		} catch (err) {
+			warnings.push({ code: "BAD_STORED_VIEW", id: row?.id, rule: err?.code ?? "BAD_VIEW", message: `the stored view fails rule ${err?.code ?? "BAD_VIEW"} and is skipped` });
+		}
+	}
+	return { views, warnings };
+}
 
 /**
  * The default view, what the budgets leave out, and the recursion each kept view serves.
