@@ -24,7 +24,8 @@ export function orderedRows(rows) {
  * other's way write a common row, and the store can tell (CLDMV/rummage#1366); renumbering in 10s does not ensure that.
  * A list where two rows share a number, or a row has none, is renumbered 10, 20, 30, and every row still waiting for its
  * number (`numberedViews`) is written with it: left out, the server's number for it would not be the one the list was
- * renumbered around (CLDMV/digby#128). The from-row is found BY KEY — the
+ * renumbered around (CLDMV/digby#128). For the same reason a move that writes a waiting row writes every waiting one
+ * listed before it: the server's number for that one is higher when another device added a view meanwhile. The from-row is found BY KEY — the
  * sortable primitive's build-time index goes stale the moment the page patches in place (the r2 review's Q2: a
  * second keyboard move of the same row moved the wrong row because the primitive reported the row's OLD index).
  * The caller passes the key it was told about and the fresh DOM index it is going to; the plan never trusts a
@@ -38,7 +39,8 @@ export function reorderWrites(rows, key, toIndex) {
 	const usable = held.every(Number.isFinite) && new Set(held).size === held.length;
 	const numbers = usable ? held : held.map((_, i) => (i + 1) * 10);
 	ordered.splice(toIndex, 0, ...ordered.splice(fromIndex, 1));
-	return ordered.flatMap((row, i) => (row.order === numbers[i] && (usable || !row.waiting) ? [] : [{ id: row.id, order: numbers[i] }]));
+	const through = usable ? ordered.findLastIndex((row, i) => row.waiting && row.order !== numbers[i]) : ordered.length;
+	return ordered.flatMap((row, i) => (row.order === numbers[i] && !(row.waiting && i < through) ? [] : [{ id: row.id, order: numbers[i] }]));
 }
 
 /** The editor's draft from a stored row (null on create). */

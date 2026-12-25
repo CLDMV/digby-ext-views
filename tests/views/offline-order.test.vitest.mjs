@@ -39,9 +39,20 @@ describe("a view with no number yet", () => {
 	it("keeps its place when a move numbers views made after it", () => {
 		const three = [row("a", 10), row("n1"), row("n2"), row("n3")];
 		const { writes, after } = move(three, "n3", 2);
-		expect(writes).toEqual({ n3: 30, n2: 40 });
+		expect(writes).toEqual({ n1: 20, n3: 30, n2: 40 });
 		expect(orders(after)).toEqual({ a: 10, n1: 20, n2: 40, n3: 30 });
 		expect(listOf(after)).toEqual(["a", "n1", "n3", "n2"]);
+		expect(orders([row("a", 10), row("n1"), row("n2", 40), row("n3", 30)])).toEqual({ a: 10, n1: 20, n2: 40, n3: 30 });
+	});
+
+	it("stays before the ones moved behind it when another device added a view meanwhile", () => {
+		const device = [row("a", 10), row("n1", undefined, "zinc"), row("n2", undefined, "mica"), row("n3", undefined, "amber")];
+		const { writes } = move(device, "n3", 2);
+		// The server has the other device's view when these arrive, so its numbers are higher than the ones shown.
+		let server = [row("a", 10), row("other", 20)];
+		for (const fresh of device.slice(1)) server = [...server, { ...fresh, order: limits.nextOrder(server) }];
+		server = server.map((r) => (r.id in writes ? { ...r, order: writes[r.id] } : r));
+		expect(orderedRows(server).map((r) => r.id).filter((id) => id !== "other")).toEqual(["a", "n1", "n3", "n2"]);
 	});
 
 	it("comes after a stored view made later elsewhere", () => {

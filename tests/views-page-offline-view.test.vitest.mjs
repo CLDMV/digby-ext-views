@@ -93,7 +93,7 @@ describe("views made offline", () => {
 	});
 
 	it("leave an earlier one where it is when later ones are moved", async () => {
-		expect(await raise("mike", ["alpha", "carol", "bravo", "delta", "zulu", "mike", "echo"])).toEqual(["echo", "mike"]);
+		expect(await raise("mike", ["alpha", "carol", "bravo", "delta", "zulu", "mike", "echo"])).toEqual(["echo", "mike", "zulu"]);
 	});
 
 	it("are written with exactly the rows passed when moved", async () => {
