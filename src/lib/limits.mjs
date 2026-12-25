@@ -86,28 +86,33 @@ export function effectiveRecursionOf(v, { publicRecursion, defaultName, privateT
 	return !isPublicRecursive(v, { defaultName, privateTable });
 }
 
+/** What a row counts as in the list: a damaged order as none, a damaged name as none. */
+const listed = (row) => ({ order: Number.isFinite(row?.order) ? row.order : 0, name: typeof row?.name === "string" ? row.name : "" });
+
 /**
- * The views in the order their list shows them.
+ * The views in the order their list shows them. The same rows give the same order however they were read, the damaged
+ * ones and two with one name too: a warning tells them apart by their place (CLDMV/digby#145).
  * @param {unknown} rows
  * @returns {object[]} a new array; empty when `rows` is not a list
  */
 export function orderedViews(rows) {
-	return [...(Array.isArray(rows) ? rows : [])].sort(compareViews);
+	return [...(Array.isArray(rows) ? rows : [])].sort((a, b) => compareViews(listed(a), listed(b)) || compareViews({ name: a?.id }, { name: b?.id }));
 }
 
 /** Every control character except tab (the r1 round's M3): U+0000–U+0008, U+000A–U+001F, U+007F–U+009F. */
 export const CONTROL_CHARS = /[\u0000-\u0008\u000a-\u001f\u007f-\u009f]/;
 
 /**
- * Stored text as a message repeats it. A damaged row's text can be anything: no control character, the tab included, and
- * no longer than `limit` (in UTF-16 units, as health counts), the "…" of a cut one with them.
+ * Stored text as a message repeats it. A damaged row's text can be anything: no control character, the tab included, no
+ * character nobody sees (zero-width ones, and those that turn the direction of the text around them), and no longer than
+ * `limit` (in UTF-16 units, as health counts), the "…" of a cut one with them.
  * @param {unknown} value
  * @param {number} limit
  * @returns {string} "" when there is nothing to show
  */
 export function shownText(value, limit) {
 	if (typeof value !== "string") return "";
-	const text = value.replace(/[\u0000-\u001f\u007f-\u009f]/g, "").trim();
+	const text = value.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Cs}\p{Default_Ignorable_Code_Point}]/gu, "").trim();
 	if (text.length <= limit) return text;
 	// a first half of a surrogate pair left at the end goes too
 	return `${text.slice(0, limit - 1).replace(/[\ud800-\udbff]$/, "")}…`;
