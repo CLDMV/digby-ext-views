@@ -98,8 +98,8 @@ describe.each(PASSES)("%s: a view over a budget is named", (_pass, run) => {
 	it("over the entry budget, counting the damaged rows of the list", async () => {
 		const sources = Array.from({ length: 1024 }, (_, i) => `10.0.${i >> 8}.${i & 255}/32`);
 		const listeners = Array.from({ length: 32 }, (_, i) => `l${i}`);
-		const rows = [damaged("Bad", "a", 0), view("aaa", { order: 1, sources, listeners }), view("bbb", { order: 2, sources, listeners }), view("ccc", { order: 3, sources, listeners })];
-		expect(await surplus(rows)).toEqual(['view "ccc" (number 4 in the list) is outside the 65,536-entry budget and is skipped', 'view "bbb" (number 3 in the list) is outside the 65,536-entry budget and is skipped']);
+		const rows = [damaged("Bad", "a", 0), view("aaa", { order: 1, sources, listeners }), view("bbb", { order: 2, sources, listeners }), view("ccc", { order: 3, sources, listeners }), view("ddd", { order: 4, sources, listeners })];
+		expect(await surplus(rows)).toEqual(['view "ddd" (number 5 in the list) is outside the 65,536-entry budget and is skipped', 'view "ccc" (number 4 in the list) is outside the 65,536-entry budget and is skipped']);
 	});
 });
 
