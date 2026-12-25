@@ -15,7 +15,7 @@ import * as names from "../../src/lib/names.mjs";
 import { buildClassifier, entryCount } from "../../src/lib/classifier.mjs";
 import { checkViews } from "../../src/lib/check.mjs";
 import { compileViews } from "../../src/lib/compile-run.mjs";
-import { validateViewWrite } from "../../src/lib/rules.mjs";
+import { validateDefaultWrite, validateViewWrite } from "../../src/lib/rules.mjs";
 import { badgeCodes, orderedRows } from "../../src/view/views/page.mjs";
 import { liveWarnings, validateDraft } from "../../src/view/views/warnings.mjs";
 import list from "../../src/api/views/list.mjs";
@@ -151,6 +151,11 @@ describe("matchesAnyAddress: every caller", () => {
 
 	it("the write rules: * beside another source is refused before the question", () => {
 		expect(codeOf(write(MIXED))).toBe("BAD_SOURCES");
+	});
+
+	it("the write rules: a damaged view whose sources are no list is refused as the default, not a fault", () => {
+		const damaged = { ...internal([]), match: { sources: "10.0.10.0/24", listeners: [], networks: [] } };
+		expect(codeOf(() => validateDefaultWrite({ op: "update", fields: { view: "lan" } }, null, null, { rows: [damaged], defaultRow: null, publicRecursion: false, privateRanges: [] }))).toBe("PUBLIC_RECURSION_OFF");
 	});
 
 	it.each([[["*"]], [["0.0.0.0/0", "::/0"]], [MIXED]])("the editor takes %j as valid entries", (sources) => {
