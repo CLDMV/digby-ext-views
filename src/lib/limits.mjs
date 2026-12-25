@@ -103,7 +103,8 @@ export function orderedViews(rows) {
  * The watched rows, each one the server has not numbered yet carrying the number it will be given: `nextOrder` over the
  * rows made before it (an id is a UUID.TB, so ids sort by creation) and every stored one. A row made after it and not
  * stored yet is left out: an order it has comes from a move, which the server applies after this create. Only a missing
- * order is one not given yet; a damaged one stays as it is (CLDMV/digby#128).
+ * order is one not given yet; a damaged one stays as it is. A row numbered here says so with `waiting: true`, which is
+ * for the page's own decisions and is never written (CLDMV/digby#128).
  * @param {unknown} rows
  * @returns {object[]} a new array; empty when `rows` is not a list
  */
@@ -113,7 +114,7 @@ export function numberedViews(rows) {
 	const given = new Map();
 	for (const row of waiting) {
 		const before = list.map((other) => given.get(other) ?? other).filter((other) => other?.order !== undefined && (other.rowVersion || other.id < row.id));
-		given.set(row, { ...row, order: nextOrder(before) });
+		given.set(row, { ...row, order: nextOrder(before), waiting: true });
 	}
 	return list.map((row) => given.get(row) ?? row);
 }
