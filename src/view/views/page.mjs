@@ -83,19 +83,38 @@ export function noticeState(status) {
 	return { fault: !!status?.lastFault && !status.lastFault.push, push: !!status?.push && status.push.ok === false };
 }
 
+/**
+ * The one split of the check's warnings, so that each is shown exactly once: those of a listed view, by its name, and
+ * those of no listed view (they name none, or one that isn't listed).
+ * @param {object[]} warnings
+ * @param {object[]} rows - the listed views
+ * @returns {{ ofView: Map<string, object[]>, loose: object[] }}
+ */
+export function splitWarnings(warnings, rows) {
+	const ofView = new Map((Array.isArray(rows) ? rows : []).filter((row) => typeof row?.name === "string").map((row) => [row.name, []]));
+	const loose = [];
+	for (const warning of Array.isArray(warnings) ? warnings : []) (ofView.get(warning.view) ?? loose).push(warning);
+	return { ofView, loose };
+}
+
+/** The warnings of the one view with this name. */
+function warningsOf(name, warnings) {
+	return splitWarnings(warnings, [{ name }]).ofView.get(name) ?? [];
+}
+
 /** The badges one row shows (§16): default, internal, recursion off, and recursion suppressed (from the check). */
 export function badgeCodes(row, defaultRow, warnings) {
 	const codes = [];
 	if (isDefaultView(defaultRow, row?.name)) codes.push("default");
 	if (row?.internal === true) codes.push("internal");
 	if (row?.recursion !== true) codes.push("recursion-off");
-	if ((Array.isArray(warnings) ? warnings : []).some((w) => w.code === "RECURSION_SUPPRESSED" && w.view === row?.name)) codes.push("recursion-suppressed");
+	if (warningsOf(row?.name, warnings).some((w) => w.code === "RECURSION_SUPPRESSED")) codes.push("recursion-suppressed");
 	return codes;
 }
 
 /** The row's warning count from the check (the list's warn badge). */
 export function warnCount(row, warnings) {
-	return (Array.isArray(warnings) ? warnings : []).filter((w) => w.view === row?.name).length;
+	return warningsOf(row?.name, warnings).length;
 }
 
 /** The tester's listener pool: every listener any view names, sorted, distinct (§16). */
@@ -128,5 +147,5 @@ export function testerFields(answer) {
 export const EDITOR_WARNING_CODES = new Set(["OPEN_RESOLVER", "INTERNAL_PUBLIC_RANGE", "RECURSION_SUPPRESSED", "IPV6_ONLY_LISTENER", "SHADOWED_SOURCE", "REDUNDANT_SOURCE", "UNREACHABLE_VIEW"]);
 
 export function editorWarnings(warnings, draftName) {
-	return (Array.isArray(warnings) ? warnings : []).filter((w) => EDITOR_WARNING_CODES.has(w.code) && w.view === draftName);
+	return warningsOf(draftName, warnings).filter((w) => EDITOR_WARNING_CODES.has(w.code));
 }

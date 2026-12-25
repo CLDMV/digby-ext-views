@@ -44,8 +44,9 @@ describe("the page shows every warning", () => {
 	});
 
 	it("those of a listed view in its row's count", async () => {
-		await until(() => rowOf(rig.page, "public")?.textContent.includes(String(CHECK_WARNING_CODES.length)));
-		expect(rowOf(rig.page, "public").textContent).toContain(String(CHECK_WARNING_CODES.length));
+		const count = () => [...(rowOf(rig.page, "public")?.querySelectorAll("*") ?? [])].some((node) => node.textContent === String(CHECK_WARNING_CODES.length));
+		await until(count);
+		expect(count(), "a badge with the count").toBe(true);
 	});
 
 	it("as alerts, above the list", () => {

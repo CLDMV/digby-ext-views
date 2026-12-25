@@ -27,6 +27,27 @@ import { matchesAnyAddress, normalizeStored } from "./limits.mjs";
 import { buildClassifier } from "./classifier.mjs";
 import { keptViews } from "./view-set.mjs";
 
+/** Every code a warning of the check can carry: its own, the pass's and the private table's. */
+export const CHECK_WARNING_CODES = Object.freeze([
+	"BAD_PRIVATE_RANGE",
+	"NO_PRIVATE_RANGES",
+	"BAD_STORED_VIEW",
+	"NO_DEFAULT",
+	"TOO_MANY",
+	"RECURSION_SUPPRESSED",
+	"NO_VIEWS",
+	"SHADOWED_SOURCE",
+	"REDUNDANT_SOURCE",
+	"UNREACHABLE_VIEW",
+	"IPV6_ONLY_LISTENER",
+	"PUBLIC_RESOLVER_ENABLED",
+	"OPEN_RESOLVER",
+	"INTERNAL_PUBLIC_RANGE",
+	"DANGLING_ZONE_VIEW",
+	"FORWARD_VIEW_NO_RECURSION",
+	"ZONES_UNAVAILABLE"
+]);
+
 /**
  * Run the check over injected inputs.
  * @param {{ rows: object[], defaultRow: object|null, publicRecursion: boolean, privateRanges: unknown, references: Array<{ view: string, zones: string[], forwards: string[] }>|null, unanswered?: boolean }} input

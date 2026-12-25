@@ -34,7 +34,7 @@
  * paths — never `rules.mjs` (§2.5).
  */
 
-import { orderedRows, reorderWrites, draftFromRow, changedFields, defaultWrite, noticeState, badgeCodes, warnCount, listenerOptions, testerFields, editorWarnings } from "./page.mjs";
+import { orderedRows, reorderWrites, draftFromRow, changedFields, defaultWrite, noticeState, badgeCodes, warnCount, splitWarnings, listenerOptions, testerFields, editorWarnings } from "./page.mjs";
 import { validateDraft, liveWarnings } from "./warnings.mjs";
 import { isAnySources } from "../../lib/limits.mjs";
 import { isNameTaken } from "../../lib/names.mjs";
@@ -64,6 +64,7 @@ export function render(host, ctx, mount) {
 
 	// ---- the watched state; every watcher repaints only what changed ----
 	let rows = [];
+	let rowsRead = false; // until then no warning can be said to name no listed view
 	let defaultRow = null;
 	let publicRecursion = false;
 	let privateRanges = [];
@@ -106,7 +107,9 @@ export function render(host, ctx, mount) {
 	const applyRows = (next) => {
 		rows = Array.isArray(next) ? next : [];
 		settle("read:view");
+		rowsRead = true;
 		paintList();
+		paintLoose();
 		paintDefault(); // a view added later reaches the picker (the r2 review's Q5)
 		paintTester(); // and the tester's listener set may have changed with it
 	};
@@ -129,6 +132,7 @@ export function render(host, ctx, mount) {
 		checkWarnings = Array.isArray(row?.warnings) ? row.warnings : [];
 		checkNotice.setVisible(false);
 		paintList(); // the warning counts and the suppressed badge follow the check
+		paintLoose();
 	};
 
 	const readText = (part, err) => t("readFailed", { part: t(`part.${part}`), code: err?.code ?? "UNKNOWN" });
@@ -212,6 +216,9 @@ export function render(host, ctx, mount) {
 		primary: { labelKey: "views.addView", onClick: () => openEditor(null) }
 	});
 
+	// The warnings of no listed view (CLDMV/digby#123): one notice each, above the list.
+	const looseEl = document.createElement("div");
+	looseEl.dataset.testid = "views-loose-warnings";
 	const listEl = document.createElement("div");
 	listEl.dataset.testid = "views-list";
 	const defaultEl = document.createElement("div");
@@ -225,12 +232,40 @@ export function render(host, ctx, mount) {
 	root.appendChild(statusNotice);
 	root.appendChild(checkNotice);
 	root.appendChild(localNotice);
+	root.appendChild(looseEl);
 	const statusEl = document.createElement("div");
 	statusEl.dataset.testid = "views-status";
 	root.appendChild(statusEl);
 	root.appendChild(listEl);
 	root.appendChild(defaultEl);
 	root.appendChild(testerEl);
+
+	// ---- the warnings of no listed view, in the check's own words. A notice that stays is not touched, so it is not
+	// read out again; a new one is an alert.
+	const looseNotices = new Map(); // text and which of the same text → its notice
+	const paintLoose = () => {
+		if (!root.isConnected) return;
+		const { loose } = splitWarnings(checkWarnings, rows);
+		const seen = new Map();
+		const wanted = new Map();
+		for (const warning of rowsRead ? loose : loose.filter((w) => typeof w.view !== "string")) {
+			const text = typeof warning.view === "string" ? t("looseWarningOfView", { view: warning.view, message: warning.message }) : warning.message;
+			const count = (seen.get(text) ?? 0) + 1;
+			seen.set(text, count);
+			wanted.set(`${count}:${text}`, text);
+		}
+		for (const [key, node] of [...looseNotices]) {
+			if (wanted.has(key)) continue;
+			node.remove();
+			looseNotices.delete(key);
+		}
+		for (const [key, text] of wanted) {
+			if (looseNotices.has(key)) continue;
+			const node = ui.notice({ text, tone: "warn" });
+			looseNotices.set(key, node);
+			looseEl.appendChild(node);
+		}
+	};
 
 	// ---- the ordered list: row content cached by id:rowVersion + warnings (patches, never redraws) ----
 	const rowNodes = new Map();
@@ -635,6 +670,7 @@ export function render(host, ctx, mount) {
 	// here re-render from what the watches answer.
 	mount.onRefresh?.(async () => {
 		paintList();
+		paintLoose();
 		paintDefault();
 		paintStatus();
 	});

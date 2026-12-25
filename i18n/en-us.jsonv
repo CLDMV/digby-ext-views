@@ -39,6 +39,7 @@
 			"recursion-suppressed": "recursion suppressed"
 		},
 		warnCountTooltip: "warnings from the check for this view",
+		looseWarningOfView: "View “{view}”: {message}",
 		versionChip: "v{version}",
 		notice: {
 			offline: "You are offline — the change saves when the connection returns.",
