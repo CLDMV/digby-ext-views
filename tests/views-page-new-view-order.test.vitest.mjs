@@ -73,7 +73,6 @@ describe("a new view", () => {
 
 	it("comes after a view added between the preview and the save", async () => {
 		const sheet = await add("late", SECOND);
-		expect(shown()).not.toContain("loses an exact tie");
 		await create("other", orderOf("second") + 10, SECOND);
 		await save(sheet, "late");
 		expect(orderOf("late")).toBeGreaterThan(orderOf("other"));

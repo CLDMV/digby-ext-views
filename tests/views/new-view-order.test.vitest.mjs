@@ -74,13 +74,14 @@ const codeOf = (run) => {
 const LISTS = [
 	["the token", ["*"], { sources: ["*"] }],
 	["both /0s", ["0.0.0.0/0", "::/0"], { sources: ["*"] }],
-	["host bits", ["10.0.10.5/24"], { sources: ["10.0.10.0/24"] }],
+	["a bare address", ["10.0.10.5"], { sources: ["10.0.10.5/32"] }],
 	["nothing", [], { sources: [] }],
 	["the token beside a range", ["*", "10.0.0.0/8"], { code: "BAD_SOURCES" }],
 	["the token twice", ["*", "*"], { code: "BAD_SOURCES" }],
 	["one /0 twice", ["::/0", "::/0"], { code: "DUPLICATE_SOURCE" }],
 	["the mapped /96 beside the IPv4 /0", ["0.0.0.0/0", "::ffff:0:0/96"], { code: "DUPLICATE_SOURCE" }],
-	["one range spelled twice", ["10.0.10.1/24", "10.0.10.2/24"], { code: "DUPLICATE_SOURCE" }]
+	["one address spelled twice", ["10.0.10.1", "10.0.10.1/32"], { code: "DUPLICATE_SOURCE" }],
+	["a hole, which holds no address", new Array(1), { code: "BAD_CIDR" }]
 ];
 
 describe("a view's source list", () => {
