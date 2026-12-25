@@ -11,12 +11,12 @@
  * runs it directly and the page's wiring only renders what it answers.
  */
 
-import { compareViews } from "../../lib/limits.mjs";
+import { orderedViews } from "../../lib/limits.mjs";
 import { isDefaultView } from "../../lib/names.mjs";
 
 /** The rows in display order: by `order`, then by name (§16's ordered list). */
 export function orderedRows(rows) {
-	return [...(Array.isArray(rows) ? rows : [])].sort(compareViews);
+	return orderedViews(rows);
 }
 
 /** The order writes a move needs (§16): the numbers the listed rows already hold, given out again by the new positions,

@@ -86,6 +86,15 @@ export function effectiveRecursionOf(v, { publicRecursion, defaultName, privateT
 	return !isPublicRecursive(v, { defaultName, privateTable });
 }
 
+/**
+ * The views in the order their list shows them.
+ * @param {unknown} rows
+ * @returns {object[]} a new array; empty when `rows` is not a list
+ */
+export function orderedViews(rows) {
+	return [...(Array.isArray(rows) ? rows : [])].sort(compareViews);
+}
+
 /** Every control character except tab (the r1 round's M3): U+0000–U+0008, U+000A–U+001F, U+007F–U+009F. */
 export const CONTROL_CHARS = /[\u0000-\u0008\u000a-\u001f\u007f-\u009f]/;
 

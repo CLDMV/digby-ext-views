@@ -9,7 +9,7 @@
  */
 
 import { entryCount } from "./classifier.mjs";
-import { compareViews, effectiveRecursionOf, ENTRY_LIMIT, shownText, VIEW_LIMIT } from "./limits.mjs";
+import { compareViews, effectiveRecursionOf, ENTRY_LIMIT, orderedViews, shownText, VIEW_LIMIT } from "./limits.mjs";
 
 /** The longest name or id a message repeats. A name the grammar allows is at most 32 characters. */
 const SHOWN_LIMIT = 40;
@@ -22,7 +22,7 @@ const SHOWN_LIMIT = 40;
  * @returns {string}
  */
 function viewCalled(view, rows) {
-	const place = [...rows].sort(compareViews).findIndex((row) => row === view || (typeof view?.id === "string" && row?.id === view.id)) + 1;
+	const place = orderedViews(rows).findIndex((row) => row === view || (typeof view?.id === "string" && row?.id === view.id)) + 1;
 	const name = shownText(view?.name, SHOWN_LIMIT);
 	if (name !== "") return `view "${name}" (number ${place} in the list)`;
 	const id = shownText(view?.id, SHOWN_LIMIT);

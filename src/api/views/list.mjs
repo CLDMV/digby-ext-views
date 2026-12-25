@@ -19,7 +19,7 @@
  */
 
 import { self } from "@cldmv/rummage/runtime";
-import { compareViews } from "../../lib/limits.mjs";
+import { orderedViews } from "../../lib/limits.mjs";
 
 /**
  * @returns {Promise<{ views: object[], default: string|null, defaultRow: { id: string, view: string }|null }>} the
@@ -30,7 +30,7 @@ import { compareViews } from "../../lib/limits.mjs";
 export default async function list() {
 	const rows = await self.host.records.query("view");
 	const [defaultRow = null] = await self.host.records.query("view-default");
-	const views = [...(Array.isArray(rows) ? rows : [])].sort(compareViews);
+	const views = orderedViews(rows);
 	// The FULL singleton row (the r2 review's §8.3 change): id and rowVersion ride, so writes made from it carry
 	// the right CAS version.
 	return { views, default: defaultRow?.view ?? null, defaultRow: defaultRow ? { ...defaultRow } : null };

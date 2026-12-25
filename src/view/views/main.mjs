@@ -545,6 +545,7 @@ export function render(host, ctx, mount) {
 		const warnNotice = ui.notice({ tone: "warn" });
 		warnNotice.setVisible(false);
 		warnNotice.dataset.testid = "views-editor-warnings";
+		let warned = ""; // the notice is read out when written, so only a change is
 		const refs = { draft, existing, row, nameInput, descriptionInput, recursionToggle, internalToggle, anyToggle, sourcesHost, listenersHost, warnNotice };
 		editorRefs = refs;
 
@@ -585,7 +586,8 @@ export function render(host, ctx, mount) {
 			const messages = [...field.name, ...field.sources, ...field.listeners].map((f) => t(`field.${f.code}`, f.params));
 			const live = editorWarnings(liveWarnings({ draft: refs.draft, rows, defaultRow, publicRecursion, privateRanges, existing: refs.existing, checked: checkWarnings }), refs.draft.name);
 			const lines = [...messages, ...live.map((w) => t(`warning.${w.code}${w.reason ? `.${w.reason}` : ""}`, { view: w.view ?? refs.draft.name, ...w }))];
-			warnNotice.setText(lines.join(" "));
+			const text = lines.join(" ");
+			if (text !== warned) warnNotice.setText((warned = text));
 			warnNotice.setVisible(lines.length > 0);
 		};
 
