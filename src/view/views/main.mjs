@@ -36,7 +36,7 @@
 
 import { orderedRows, reorderWrites, draftFromRow, changedFields, defaultWrite, noticeState, badgeCodes, warnCount, splitWarnings, listenerOptions, testerFields, editorWarnings } from "./page.mjs";
 import { validateDraft, liveWarnings } from "./warnings.mjs";
-import { isAnySources } from "../../lib/limits.mjs";
+import { isAnySources, numberedViews } from "../../lib/limits.mjs";
 import { isNameTaken } from "../../lib/names.mjs";
 
 /** How long a keystroke waits before the live warnings rebuild (§16). */
@@ -105,7 +105,7 @@ export function render(host, ctx, mount) {
 	// One apply per type, shared by the first read and the watch: it takes the fresh answer, clears the part's own
 	// failure and repaints only what the type feeds.
 	const applyRows = (next) => {
-		rows = Array.isArray(next) ? next : [];
+		rows = numberedViews(next); // one made offline shows where the server will put it
 		settle("read:view");
 		rowsSettled = true;
 		paintList();

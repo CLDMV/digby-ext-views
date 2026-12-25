@@ -19,10 +19,25 @@ export function orderedRows(rows) {
 	return orderedViews(rows);
 }
 
+/** New numbers for a moved list whose old ones are no use. The rows after `last`, the last place the move touched, keep
+ * theirs where they are whole and ascending: a row that did not move is then not written, one made offline above all
+ * (CLDMV/digby#128). The rows before them end on the highest number they had, in steps of 10 or less, so the number the
+ * server gives a waiting row stays the one shown. With no such rows, or no room below them: 10, 20, 30. */
+function freshNumbers(ordered, last) {
+	let good = ordered.length; // from here on the numbers are whole and ascending
+	while (good > 0 && Number.isInteger(ordered[good - 1].order) && (good === ordered.length || ordered[good - 1].order < ordered[good].order)) good--;
+	for (let kept = Math.max(good, last + 1); kept < ordered.length; kept++) {
+		const top = Math.max(kept, ...ordered.slice(0, kept).map((row) => row.order).filter(Number.isInteger));
+		const step = Math.min(10, Math.floor(top / kept)); // 1 or more: top is never under kept
+		if (top < ordered[kept].order) return ordered.map((row, i) => (i < kept ? top - (kept - 1 - i) * step : row.order));
+	}
+	return ordered.map((_, i) => (i + 1) * 10);
+}
+
 /** The order writes a move needs (§16): the numbers the listed rows already hold, given out again by the new positions,
  * and ONLY the rows whose number changes. Every row the moved one passes is then written, so two moves that get in each
  * other's way write a common row, and the store can tell (CLDMV/rummage#1366); renumbering in 10s does not ensure that.
- * A list where two rows share a number, or a row has none, is renumbered 10, 20, 30. The from-row is found BY KEY — the
+ * A list where two rows share a number, or a row has none, is renumbered (`freshNumbers`). The from-row is found BY KEY — the
  * sortable primitive's build-time index goes stale the moment the page patches in place (the r2 review's Q2: a
  * second keyboard move of the same row moved the wrong row because the primitive reported the row's OLD index).
  * The caller passes the key it was told about and the fresh DOM index it is going to; the plan never trusts a
@@ -34,8 +49,8 @@ export function reorderWrites(rows, key, toIndex) {
 	if (toIndex < 0 || toIndex >= ordered.length || toIndex === fromIndex) return [];
 	const held = ordered.map((row) => row.order); // ascending: the rows are listed by it
 	const usable = held.every(Number.isFinite) && new Set(held).size === held.length;
-	const numbers = usable ? held : held.map((_, i) => (i + 1) * 10);
 	ordered.splice(toIndex, 0, ...ordered.splice(fromIndex, 1));
+	const numbers = usable ? held : freshNumbers(ordered, Math.max(fromIndex, toIndex));
 	return ordered.flatMap((row, i) => (row.order === numbers[i] ? [] : [{ id: row.id, order: numbers[i] }]));
 }
 

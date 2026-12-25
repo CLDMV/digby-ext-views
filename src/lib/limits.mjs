@@ -99,6 +99,26 @@ export function orderedViews(rows) {
 	return [...(Array.isArray(rows) ? rows : [])].sort((a, b) => compareViews(listed(a), listed(b)) || compareViews({ name: a?.id }, { name: b?.id }));
 }
 
+/**
+ * The watched rows, each one the server has not numbered yet carrying the number it will be given: `nextOrder` over the
+ * numbered rows and those created before it (an id is a UUID.TB, so ids sort by creation). Only a missing order is one
+ * not given yet; a damaged one stays as it is (CLDMV/digby#128).
+ * @param {unknown} rows
+ * @returns {object[]} a new array; empty when `rows` is not a list
+ */
+export function numberedViews(rows) {
+	const list = Array.isArray(rows) ? rows : [];
+	const waiting = list.filter((row) => row && row.order === undefined).sort((a, b) => compareViews({ name: a.id }, { name: b.id }));
+	const before = list.filter((row) => row?.order !== undefined);
+	const given = new Map();
+	for (const row of waiting) {
+		const numbered = { ...row, order: nextOrder(before) };
+		before.push(numbered);
+		given.set(row, numbered);
+	}
+	return list.map((row) => given.get(row) ?? row);
+}
+
 /** Every control character except tab (the r1 round's M3): U+0000–U+0008, U+000A–U+001F, U+007F–U+009F. */
 export const CONTROL_CHARS = /[\u0000-\u0008\u000a-\u001f\u007f-\u009f]/;
 
