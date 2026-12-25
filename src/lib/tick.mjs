@@ -89,7 +89,9 @@ export function createTick({ query, apply, push, readSetting, announceStatus = (
 
 	const recordFault = (message, err, push) => {
 		const cause = err?.message ?? String(err);
-		writeStatus({ ...statusNow(), lastFault: { message: `${message} — ${cause}`, at: new Date(now()).toISOString(), push } });
+		const at = new Date(now()).toISOString();
+		// `since` is the first failure in a row; `at` moves with every try.
+		writeStatus({ ...statusNow(), lastFault: { message: `${message} — ${cause}`, since: statusNow().lastFault?.since ?? at, at, push } });
 		log(`${message}: ${cause}`);
 	};
 
@@ -130,7 +132,7 @@ export function createTick({ query, apply, push, readSetting, announceStatus = (
 				try {
 					const answer = await push("views", out.snapshot);
 					pushPending = false;
-					writeStatus({ ...statusNow(), push: { ok: true, version: answer.version, at: new Date(now()).toISOString() } });
+					writeStatus({ ...statusNow(), served: answer.version, push: { ok: true, version: answer.version, at: new Date(now()).toISOString() } });
 				} catch (err) {
 					writeStatus({ ...statusNow(), push: { ok: false, code: err?.code ?? "PUSH_FAILED", at: new Date(now()).toISOString() } });
 					throw new PushFailure(err); // the rejection handler must not re-mark dirty: the data is fine, only the push failed

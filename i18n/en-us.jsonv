@@ -45,6 +45,40 @@
 			"invalid-request": "The change was refused: {code}",
 			fallback: "The change could not be saved: {code}"
 		},
+		// What the health page shows (CLDMV/digby#18). A message leaves the house: it has no placeholder and names nothing.
+		finding: {
+			push: {
+				page: {
+					start: "Digby couldn't load the rules about who sees what, so it doesn't answer any names. {error}",
+					compile: "The last change to who sees what couldn't be read or built. The state before it still applies. {error}",
+					push: "The DNS server didn't take the last change to who sees what. The state before it still applies. {error}"
+				},
+				message: {
+					start: "Digby couldn't load the rules about who sees what. It doesn't answer any names.",
+					compile: "The last change to who sees what wasn't taken over. The state before it still applies.",
+					push: "The last change to who sees what wasn't taken over. The state before it still applies."
+				},
+				steps: {
+					start: "Open the Views page and check the views and their warnings. Digby tries again by itself every few seconds.",
+					compile: "Open the Views page and check the last change. Digby tries again by itself every few seconds.",
+					push: "Open the Views page and check the last change. Digby tries again by itself every few seconds."
+				}
+			},
+			skipped: {
+				page: {
+					damaged: "The stored view {id} is damaged and is ignored (rule {rule}). Some devices may see other names than they should.",
+					limit: "The stored view {id} is over the limit and is ignored (rule {rule}). Some devices may see other names than they should."
+				},
+				message: {
+					damaged: "One of the rules about who sees what can't be used and is ignored. Some devices may see other names than they should.",
+					limit: "One of the rules about who sees what can't be used and is ignored. Some devices may see other names than they should."
+				},
+				steps: {
+					damaged: "Open the Views page, find the view and correct it, then save it.",
+					limit: "Open the Views page and use fewer views, or fewer sources in each, until all of them fit."
+				}
+			}
+		},
 		rowEdit: "Edit",
 		rowMakeDefault: "Make default",
 		defaultPickerLabel: "Default view",

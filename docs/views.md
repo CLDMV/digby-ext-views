@@ -59,6 +59,16 @@ Returns `{ views, default, defaultRow }`: `views` is the stored view rows sorted
 
 Of the other extensions, only `@cldmv/digby-ext-machines` may call the leaf (`callers: { list: [...] }` in the manifest; it is not in `public`). The grant covers the leaf only. The same answer is also registered as the `views.list` command, which the client and any extension can invoke. `machines` writes device names into views the administrator chooses, so it has to know which views exist and which one is the default: the default view is what strangers get, so no device name goes there.
 
+### `findings()` (CLDMV/digby#18)
+
+Says what is wrong with views, as a finished list; an empty list means nothing is. It answers from memory: no request, no read, no write. Each entry is `{ code, subject, weight, since, reason, values, link }`, and `link` is `views`. The texts are under `views.finding.<name>.page`, `.message` and `.steps`, one per reason; a message has no placeholder.
+
+`views.push` (subject `views`) is there while the last run of the compile tick failed: the views couldn't be read, built or stored, or the server didn't take them. It starts with the first failure and ends with the next run that succeeds. `since` is the time of the first failure in a row. `values.error` is the failure's text, cut to 500 characters. `reason` is `start` while the server has taken no views since views started, and `weight` is then `outage`, because the server answers every question with an error. After that `weight` is `risk`, because the state before the change still applies, and `reason` is `push` when the server refused the views and `compile` otherwise. A change that is still waiting to be compiled isn't a finding.
+
+`views.skipped` (one per view, `subject` is the record's id, or `unknown` for a row without one) is there while a compile leaves a stored view out: `reason` `damaged` for a view that fails its rules, `limit` for one beyond the 64 views or the 65,536 entries. `values` is `{ id, rule }`, `weight` is `risk`. `since` is the first compile that left it out. It ends with the first compile that no longer does; a view that breaks again later counts anew. While the store can't be read or the views can't be built, the last list stays.
+
+Only `@cldmv/digby-ext-health` may call the leaf (`callers: { findings: [...] }` in the manifest; it is not in `public`), and there is no command of it.
+
 ## Commands
 
 `manifest.contributes.commands` — list each id + what it does.

@@ -1,0 +1,74 @@
+/**
+ *
+ *	@Project: @cldmv/digby-ext-views
+ *	@Filename: src/lib/findings.mjs
+ *	@Date: 2026-12-25T12:09:08-08:00 (1798229348)
+ *	@Author: Nate Corcoran <CLDMV>
+ *	@Email: <Shinrai@users.noreply.github.com>
+ *	-----
+ *	@Last modified by: Nate Corcoran <CLDMV> (Shinrai@users.noreply.github.com)
+ *	@Last modified time: 2026-12-25T12:09:08-08:00 (1798229348)
+ *	-----
+ *	@Copyright: Copyright (c) 2013-2026 Catalyzed Motivation Inc. All rights reserved.
+ *
+ */
+
+/**
+ * @fileoverview What views tells the health page is wrong with it (CLDMV/digby#18): `views.push` while the tick's last
+ * run failed, `views.skipped` for each stored view a compile left out. Two pure functions: no clock, no store, no `self`.
+ */
+
+/** The warnings that leave a view out, and the reason each gives its finding. */
+const REASONS = { BAD_STORED_VIEW: "damaged", TOO_MANY: "limit" };
+
+/** The longest subject and the longest text value health accepts: it drops an entry with a longer one. */
+const SUBJECT_LIMIT = 200;
+const TEXT_LIMIT = 500;
+
+/**
+ * The views a compile left out, each with the time it was first left out. A view that is no longer named goes; one that
+ * comes back later counts anew.
+ * @param {ReadonlyArray<{ id: string, since: string }>} before - the list of the compile before this one
+ * @param {ReadonlyArray<{ code: string, id?: string, rule?: string }>} warnings - this compile's warnings
+ * @param {string} at - this compile's time
+ * @returns {Array<{ id: string, rule: string, reason: string, since: string }>} one entry per id; the rows without an id
+ *   are one entry, `unknown`
+ */
+export function skippedOf(before, warnings, at) {
+	const since = new Map(before.map((entry) => [entry.id, entry.since]));
+	const left = new Map();
+	for (const warning of warnings) {
+		if (!Object.hasOwn(REASONS, warning.code)) continue;
+		const id = typeof warning.id === "string" && warning.id !== "" ? warning.id.slice(0, SUBJECT_LIMIT) : "unknown";
+		if (left.has(id)) continue;
+		left.set(id, { id, rule: warning.rule ?? warning.code, reason: REASONS[warning.code], since: since.get(id) ?? at });
+	}
+	return [...left.values()];
+}
+
+/**
+ * The findings of a status, as health reads them.
+ * @param {object} status - `statusNow()`'s answer
+ * @returns {object[]} new objects every call
+ */
+export function findingsOf(status) {
+	const list = [];
+	const fault = status.lastFault;
+	if (fault) {
+		// Until the server has taken a version it has no views at all, and answers every question with an error.
+		const none = status.served === null;
+		list.push({
+			code: "views.push",
+			subject: "views",
+			weight: none ? "outage" : "risk",
+			since: fault.since,
+			reason: none ? "start" : fault.push ? "push" : "compile",
+			values: { error: fault.message.slice(0, TEXT_LIMIT) },
+			link: "views"
+		});
+	}
+	for (const { id, rule, reason, since } of status.skipped) {
+		list.push({ code: "views.skipped", subject: id, weight: "risk", since, reason, values: { id, rule }, link: "views" });
+	}
+	return list;
+}

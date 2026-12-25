@@ -72,9 +72,11 @@ export default {
 	// `views.classify` (CLDMV/digby#19): the leaf is opened to `networks` alone, which asks which view an address belongs to
 	// (is the router in an inside view, is a second DNS server outside). The same way as `removed`, and not in `public`.
 	// The grant covers the leaf only: the command of the same name (activate) answers the client and any extension.
+	// `views.findings` (CLDMV/digby#18): the leaf is opened to `health`, which asks every 10 s what is wrong with views. Not
+	// in `public`, and there is no command of it.
 	// `views.list` (CLDMV/digby#22): the leaf is opened to `machines`, which writes device names into views and has to know
 	// which views exist and which one is the default. It gets the whole answer. Not in `public`.
-	callers: { removed: ["@cldmv/digby-ext-zones"], classify: ["@cldmv/digby-ext-networks"], list: ["@cldmv/digby-ext-machines"] },
+	callers: { removed: ["@cldmv/digby-ext-zones"], classify: ["@cldmv/digby-ext-networks"], list: ["@cldmv/digby-ext-machines"], findings: ["@cldmv/digby-ext-health"] },
 	// THE ONLINE OPERATIONS (§8.2): their answers only exist on the server, so a device calls them through
 	// ctx.data.online — an offline call rejects at once with the standard offline state the action button renders.
 	online: {

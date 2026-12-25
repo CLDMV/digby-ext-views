@@ -24,6 +24,7 @@
 import { createHash } from "node:crypto";
 import { entryCount, buildClassifier, fingerprintInput, FALLBACK_VIEW } from "./classifier.mjs";
 import { parsePrivateTable } from "./cidr.mjs";
+import { skippedOf } from "./findings.mjs";
 import { effectiveRecursionOf, ENTRY_LIMIT, normalizeStored, VIEW_LIMIT } from "./limits.mjs";
 import { setSnapshot, snapshot, setStatus, statusNow } from "./state.mjs";
 
@@ -129,6 +130,9 @@ export async function compileViews({ query, readSetting, now = () => new Date(),
 	const built = buildClassifier({ views: withEffective, defaultName, privateTable });
 	warnings.push(...built.warnings);
 
+	// What the status says about this compile. The list of the views it left out keeps the times of the list before it.
+	const record = (at) => ({ warnings, skipped: skippedOf(statusNow().skipped, warnings, at) });
+
 	// Step 9 — the fingerprint (§5): unchanged → update the status's warnings and stop. No swap, and no push unless
 	// pushPending is already set (the tick's step 4 handles that on its own).
 	const fingerprint = createHash("sha256").update(JSON.stringify(fingerprintInput(defaultName, withEffective, privateTable))).digest("hex");
@@ -139,7 +143,7 @@ export async function compileViews({ query, readSetting, now = () => new Date(),
 	if (isStopped?.()) return { swapped: false, snapshot: previous, warnings };
 
 	if (previous && previous.fingerprint === fingerprint) {
-		setStatus({ ...statusNow(), warnings });
+		setStatus({ ...statusNow(), ...record(now().toISOString()) });
 		return { swapped: false, snapshot: previous, warnings };
 	}
 
@@ -154,6 +158,6 @@ export async function compileViews({ query, readSetting, now = () => new Date(),
 	const nextVersion = (previous?.version ?? 0) + 1;
 	const next = freezeSnapshot(built, { version: nextVersion, fingerprint, compiledAt: now().toISOString(), defaultName, views: withEffective });
 	setSnapshot(next);
-	setStatus({ ...statusNow(), version: nextVersion, fingerprint, compiledAt: next.compiledAt, views: kept.length, warnings });
+	setStatus({ ...statusNow(), version: nextVersion, fingerprint, compiledAt: next.compiledAt, views: kept.length, ...record(next.compiledAt) });
 	return { swapped: true, snapshot: next, warnings };
 }
