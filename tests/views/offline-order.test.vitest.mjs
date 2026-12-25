@@ -68,6 +68,12 @@ describe("a view with no number yet", () => {
 		expect(listOf(after)).toEqual(["n1", "a", "b", "n2"]);
 	});
 
+	it("is not written when two rows further down share a number too", () => {
+		const { writes, after } = move([row("a", 10), row("b", 10), row("c", 30), row("d", 30), row("n1")], "b", 0);
+		expect(writes).toEqual({ b: 9, a: 16, c: 23 });
+		expect(listOf(after)).toEqual(["b", "a", "c", "d", "n1"]);
+	});
+
 	it("is not written when the stored numbers leave no room under the highest", () => {
 		const zeros = [row("a", 0), row("b", 0), row("c", 0), row("n1")];
 		const { writes, after } = move(zeros, "b", 0);
