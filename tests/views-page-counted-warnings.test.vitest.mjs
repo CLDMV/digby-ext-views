@@ -15,7 +15,7 @@ let warnings = [];
 let reads = 0;
 let rig;
 beforeAll(async () => {
-	rig = await // the switch on, so that recursion turned on in the draft is recursion the view serves
+	// the switch on, so that recursion turned on in the draft is recursion the view serves
 	rig = await createViewsRig({ publicRecursion: true, stub: { "views.check": () => (reads++, { id: "check", ok: true, warnings }) } });
 	await until(() => names(rig.page).length >= 3);
 }, 300_000);
