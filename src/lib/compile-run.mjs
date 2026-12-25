@@ -26,7 +26,7 @@ import { buildClassifier, fingerprintInput, FALLBACK_VIEW } from "./classifier.m
 import { parsePrivateTable } from "./cidr.mjs";
 import { skippedOf } from "./findings.mjs";
 import { normalizeStored } from "./limits.mjs";
-import { keptViews } from "./view-set.mjs";
+import { damagedWarning, keptViews } from "./view-set.mjs";
 import { setSnapshot, snapshot, setStatus, statusNow } from "./state.mjs";
 
 /**
@@ -76,17 +76,18 @@ export async function compileViews({ query, readSetting, now = () => new Date(),
 
 	// Step 3 — normalize the stored rows; a failing one is skipped with BAD_STORED_VIEW { id, rule }.
 	const normalized = [];
-	for (const row of Array.isArray(rows) ? rows : []) {
+	const stored = Array.isArray(rows) ? rows : [];
+	for (const row of stored) {
 		try {
 			normalized.push(normalizeStored(row));
 		// catch-exempt: the stored-row skip (§9.3, exemption 3) — a stored row that fails its shape rules is skipped with a BAD_STORED_VIEW warning and the rest of the views still compile.
 		} catch (err) {
-			warnings.push({ code: "BAD_STORED_VIEW", id: row?.id, rule: err?.code ?? "BAD_VIEW", message: `the stored view fails rule ${err?.code ?? "BAD_VIEW"} and is skipped` });
+			warnings.push(damagedWarning(row, stored, err));
 		}
 	}
 
 	// Steps 4 to 7 — the default, the budgets and effective recursion.
-	const set = keptViews({ views: normalized, defaultRow: def, publicRecursion: publicRecursionRaw, privateTable });
+	const set = keptViews({ views: normalized, defaultRow: def, publicRecursion: publicRecursionRaw, privateTable, rows: stored });
 	const { views: withEffective, defaultName } = set;
 	warnings.push(...set.warnings);
 
@@ -95,7 +96,7 @@ export async function compileViews({ query, readSetting, now = () => new Date(),
 	warnings.push(...built.warnings);
 
 	// What the status says about this compile. The list of the views it left out keeps the times of the list before it.
-	const record = (at) => ({ warnings, skipped: skippedOf(statusNow().skipped, warnings, Array.isArray(rows) ? rows : [], at) });
+	const record = (at) => ({ warnings, skipped: skippedOf(statusNow().skipped, warnings, stored, at) });
 
 	// Step 9 — the fingerprint (§5): unchanged → update the status's warnings and stop. No swap, and no push unless
 	// pushPending is already set (the tick's step 4 handles that on its own).

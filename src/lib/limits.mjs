@@ -90,6 +90,19 @@ export function effectiveRecursionOf(v, { publicRecursion, defaultName, privateT
 export const CONTROL_CHARS = /[\u0000-\u0008\u000a-\u001f\u007f-\u009f]/;
 
 /**
+ * Stored text as a message repeats it. A damaged row's text can be anything: no control character, the tab included, and
+ * no more than `limit` characters, with "…" where it was cut.
+ * @param {unknown} value
+ * @param {number} limit
+ * @returns {string} "" when there is nothing to show
+ */
+export function shownText(value, limit) {
+	if (typeof value !== "string") return "";
+	const characters = Array.from(value.replace(/[\u0000-\u001f\u007f-\u009f]/g, "").trim());
+	return characters.length > limit ? `${characters.slice(0, limit).join("")}…` : characters.join("");
+}
+
+/**
  * Normalize one stored row with the shape rules VR-2..VR-18 — no cross-row rules (§6.4 step 3). The caller skips a
  * failing row with a `BAD_STORED_VIEW` warning `{ id, rule }`; only a write outside validate can store one. This
  * module is host-free, so the pass, `check` and the rules share the one implementation (the r2 review's N2).

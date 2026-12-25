@@ -9,16 +9,47 @@
  */
 
 import { entryCount } from "./classifier.mjs";
-import { compareViews, effectiveRecursionOf, ENTRY_LIMIT, VIEW_LIMIT } from "./limits.mjs";
+import { compareViews, effectiveRecursionOf, ENTRY_LIMIT, shownText, VIEW_LIMIT } from "./limits.mjs";
+
+/** The longest name or id a message repeats. A name the grammar allows is at most 32 characters. */
+const SHOWN_LIMIT = 40;
+
+/**
+ * How a warning says which stored view it means: its name, or that it has none, and its place in the list in the
+ * page's order. A nameless one gives its id too: rows without a name have no fixed order among themselves.
+ * @param {unknown} view - the stored row, or what was normalized from it
+ * @param {unknown[]} rows - every stored row, the damaged ones with them
+ * @returns {string}
+ */
+function viewCalled(view, rows) {
+	const place = [...rows].sort(compareViews).findIndex((row) => row === view || (typeof view?.id === "string" && row?.id === view.id)) + 1;
+	const name = shownText(view?.name, SHOWN_LIMIT);
+	if (name !== "") return `view "${name}" (number ${place} in the list)`;
+	const id = shownText(view?.id, SHOWN_LIMIT);
+	return `the view with no name (number ${place} in the list${id === "" ? "" : `, id ${id}`})`;
+}
+
+/**
+ * The warning for a stored row that a shape rule refuses, for the compile pass and for check (§6.4 step 3).
+ * @param {unknown} row - the stored row
+ * @param {unknown[]} rows - every stored row
+ * @param {{ code?: string }} [refusal] - what `normalizeStored` threw
+ * @returns {object}
+ */
+export function damagedWarning(row, rows, refusal) {
+	const rule = refusal?.code ?? "BAD_VIEW";
+	return { code: "BAD_STORED_VIEW", id: row?.id, rule, message: `${viewCalled(row, rows)} fails rule ${rule} and is skipped` };
+}
 
 /**
  * The default view, what the budgets leave out, and the recursion each kept view serves.
- * @param {{ views: object[], defaultRow: object|null, publicRecursion: unknown, privateTable: object[] }} input
- *   `views` are the normalized rows; only `publicRecursion === true` turns the switch on
+ * @param {{ views: object[], defaultRow: object|null, publicRecursion: unknown, privateTable: object[], rows?: unknown[] }} input
+ *   `views` are the normalized rows; only `publicRecursion === true` turns the switch on; `rows` are all the stored
+ *   rows, for the places the warnings name
  * @returns {{ views: object[], defaultName: string|null, warnings: object[] }} `views` the kept ones, the default
  *   first, each with its `effectiveRecursion`
  */
-export function keptViews({ views, defaultRow, publicRecursion, privateTable }) {
+export function keptViews({ views, defaultRow, publicRecursion, privateTable, rows = views }) {
 	const warnings = [];
 
 	// The default: the singleton's view when it names a readable row, else null with NO_DEFAULT.
@@ -33,13 +64,13 @@ export function keptViews({ views, defaultRow, publicRecursion, privateTable }) 
 	// default) until the entry budget holds.
 	const ordered = [...views].sort((a, b) => (a.name === defaultName ? 0 : 1) - (b.name === defaultName ? 0 : 1) || compareViews(a, b));
 	const kept = ordered.slice(0, VIEW_LIMIT);
-	for (const dropped of ordered.slice(VIEW_LIMIT)) warnings.push({ code: "TOO_MANY", id: dropped.id, message: "the row is outside the 64-view budget and is skipped" });
+	for (const dropped of ordered.slice(VIEW_LIMIT)) warnings.push({ code: "TOO_MANY", id: dropped.id, message: `${viewCalled(dropped, rows)} is outside the 64-view budget and is skipped` });
 	let total = kept.reduce((sum, row) => sum + entryCount(row), 0);
 	// Reachable from stored data: one row may hold 1,024 sources on 32 listeners, so three rows exceed the budget.
 	while (total > ENTRY_LIMIT && kept.length > 1) {
 		const dropped = kept.pop(); // never the default: it sorts first
 		total -= entryCount(dropped);
-		warnings.push({ code: "TOO_MANY", id: dropped.id, message: "the row is outside the 65,536-entry budget and is skipped" });
+		warnings.push({ code: "TOO_MANY", id: dropped.id, message: `${viewCalled(dropped, rows)} is outside the 65,536-entry budget and is skipped` });
 	}
 
 	// Effective recursion per view (§3.5), with RECURSION_SUPPRESSED for each suppressed one.

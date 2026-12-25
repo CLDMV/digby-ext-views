@@ -25,7 +25,7 @@
 import { isBroad, parseCidr, parsePrivateTable } from "./cidr.mjs";
 import { matchesAnyAddress, normalizeStored } from "./limits.mjs";
 import { buildClassifier } from "./classifier.mjs";
-import { keptViews } from "./view-set.mjs";
+import { damagedWarning, keptViews } from "./view-set.mjs";
 
 /** Every code a warning of the check can carry: its own, the pass's and the private table's. */
 export const CHECK_WARNING_CODES = Object.freeze([
@@ -63,17 +63,18 @@ export function checkViews({ rows, defaultRow, publicRecursion, privateRanges, r
 	// Normalize stored rows: a failing row is skipped with BAD_STORED_VIEW { id, rule } (§6.4 step 3) — only a
 	// write outside validate can store one.
 	const normalized = [];
-	for (const row of Array.isArray(rows) ? rows : []) {
+	const stored = Array.isArray(rows) ? rows : [];
+	for (const row of stored) {
 		try {
 			normalized.push(normalizeStored(row));
 		// catch-exempt: the stored-row skip (§9.3, exemption 3) — a stored row that fails its shape rules is skipped with a BAD_STORED_VIEW warning and the rest of the views still compile.
 		} catch (err) {
-			warnings.push({ code: "BAD_STORED_VIEW", id: row?.id, rule: err?.code ?? "BAD_VIEW", message: `the stored view fails rule ${err?.code ?? "BAD_VIEW"} and is skipped` });
+			warnings.push(damagedWarning(row, stored, err));
 		}
 	}
 
 	// The default, the budgets and effective recursion: the pass's own steps (§6.4 steps 4-7).
-	const set = keptViews({ views: normalized, defaultRow, publicRecursion, privateTable });
+	const set = keptViews({ views: normalized, defaultRow, publicRecursion, privateTable, rows: stored });
 	const { views: kept, defaultName } = set;
 	warnings.push(...set.warnings);
 
