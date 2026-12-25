@@ -12,9 +12,11 @@ import { createViewsRig, until, names, part, rowOf, buttonOf } from "./helpers/v
 
 const TEXT = "Zone \"example.net.\" forwards for this view";
 let warnings = [];
+let reads = 0;
 let rig;
 beforeAll(async () => {
-	rig = await createViewsRig({ stub: { "views.check": () => ({ id: "check", ok: true, warnings }) } });
+	rig = await // the switch on, so that recursion turned on in the draft is recursion the view serves
+	rig = await createViewsRig({ publicRecursion: true, stub: { "views.check": () => (reads++, { id: "check", ok: true, warnings }) } });
 	await until(() => names(rig.page).length >= 3);
 }, 300_000);
 afterAll(() => rig?.close());
@@ -35,6 +37,25 @@ describe("a forward zone of a view with recursion off", () => {
 		await rig.r.catchUp();
 		await until(() => shown().includes(TEXT));
 		expect(shown()).toContain(TEXT);
+	});
+
+	it("is not written again by a check that says nothing new about it", async () => {
+		const changes = [];
+		const watcher = new window.MutationObserver((list) => changes.push(...list));
+		watcher.observe(part(document, "views-editor-warnings"), { subtree: true, childList: true, characterData: true });
+		const before = reads;
+		// the other row's count shows that the page has taken the new answer in
+		warnings = [...warnings, { code: "OPEN_RESOLVER", view: "lan", message: "of lan" }];
+		const lan = rig.rows("view").find((row) => row.name === "lan");
+		await rig.apply({ recordType: "view", op: "update", id: lan.id, fields: { description: "the office network" } });
+		await rig.t.scheduler.run("digby-ext-views.compile.changed");
+		await rig.r.catchUp();
+		const counted = () => [...(rowOf(rig.page, "lan")?.querySelectorAll("*") ?? [])].some((node) => node.textContent === "1");
+		await until(counted);
+		watcher.disconnect();
+		expect(reads).toBeGreaterThan(before);
+		expect(counted()).toBe(true);
+		expect(changes).toEqual([]);
 	});
 
 	it("goes once the draft turns recursion on", async () => {

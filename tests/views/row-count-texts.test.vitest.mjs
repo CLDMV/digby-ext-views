@@ -97,6 +97,17 @@ describe("the editor's live check keeps what zones said", () => {
 		expect(live("lan", {}, checked, [{ ...view("lan"), order: "first" }])).toEqual([["DANGLING_ZONE_VIEW", "example.com."]]);
 	});
 
+	it("a zone of a view left out for a field the editor holds as yes or no", () => {
+		const checked = [{ code: "DANGLING_ZONE_VIEW", view: "lan", zone: "example.com." }];
+		expect(live("lan", {}, checked, [{ ...view("lan"), recursion: "no" }])).toEqual([["DANGLING_ZONE_VIEW", "example.com."]]);
+	});
+
+	it("no zone of a stored name for a view that is only being added", () => {
+		const checked = [{ code: "DANGLING_ZONE_VIEW", view: "gone", zone: "example.com." }];
+		const out = liveWarnings({ draft: { name: "gone", sources: [], listeners: [] }, rows, defaultRow: null, publicRecursion: false, privateRanges: [], existing: false, checked });
+		expect(out.filter((w) => w.zone)).toEqual([]);
+	});
+
 	it.each([
 		["no check read yet", undefined],
 		["an empty one", []],
