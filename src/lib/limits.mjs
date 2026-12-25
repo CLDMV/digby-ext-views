@@ -114,6 +114,44 @@ export function shownText(value, limit) {
 }
 
 /**
+ * The `order` a new view gets: the highest stored order + 10 (10 when there are none), capped (§2.4). Saving gives it,
+ * and the editor previews the new view with it.
+ * @param {object[]} rows - the stored views
+ * @returns {number}
+ */
+export function nextOrder(rows) {
+	const highest = rows.reduce((max, row) => (typeof row?.order === "number" && Number.isInteger(row.order) && row.order > max ? row.order : max), 0);
+	return Math.min(highest + 10, ORDER_MAX);
+}
+
+/**
+ * A view's source list as it is stored, for a write and for a stored row: "*" as written, everything else canonical,
+ * the two /0s together as "*"; the duplicate check comes after.
+ * @param {unknown[]} raw - `match.sources`, a list
+ * @returns {string[]}
+ * @throws {ViewError} an entry that does not parse, `*` beside anything, or a source twice
+ */
+export function storedSources(raw) {
+	let sources = ["*"];
+	if (!isAnySources(raw)) {
+		const canonical = raw.map((source) => (source === "*" ? "*" : parseCidr(source).canonical));
+		// Exactly one 0.0.0.0/0 plus one ::/0 collapses to the token (§2.4). A doubled /0 of either family, or the v4
+		// /0 beside the mapped ::ffff:0:0/96 (which canonicalizes to the v4 /0), is NOT the pair: it falls through to
+		// the duplicate check, because collapsing it would widen the view into the other family.
+		if (!isZeroPair(canonical)) sources = canonical;
+	}
+	if (sources.includes("*") && sources.length > 1) {
+		throw new ViewError("BAD_SOURCES", `"*" is the only source when present — it stands for both /0s`, { field: "match" });
+	}
+	const seen = new Set();
+	for (const source of sources) {
+		if (seen.has(source)) throw new ViewError("DUPLICATE_SOURCE", `${source} appears twice in one view`, { field: "match" });
+		seen.add(source);
+	}
+	return sources;
+}
+
+/**
  * Normalize one stored row with the shape rules VR-2..VR-18 — no cross-row rules (§6.4 step 3). The caller skips a
  * failing row with a `BAD_STORED_VIEW` warning `{ id, rule }`; only a write outside validate can store one. This
  * module is host-free, so the pass, `check` and the rules share the one implementation (the r2 review's N2).
@@ -143,16 +181,7 @@ export function normalizeStored(row) {
 	if (match.networks.length > 0) {
 		throw new ViewError("NETWORKS_NOT_YET", "match.networks is slice 4 — it must be empty for now", { field: "match" });
 	}
-	let sources = isAnySources(match.sources) ? ["*"] : match.sources.map((source) => (source === "*" ? "*" : parseCidr(source).canonical));
-	if (!isAnySources(sources) && isZeroPair(sources)) sources = ["*"]; // the stored /0 pair is the token, like the write path
-	if (sources.includes("*") && sources.length > 1) {
-		throw new ViewError("BAD_SOURCES", `"*" is the only source when present`, { field: "match" });
-	}
-	const seen = new Set();
-	for (const source of sources) {
-		if (seen.has(source)) throw new ViewError("DUPLICATE_SOURCE", `${source} appears twice in one view`, { field: "match" });
-		seen.add(source);
-	}
+	const sources = storedSources(match.sources);
 	for (const listener of match.listeners) {
 		if (!isViewName(listener)) throw new ViewError("BAD_LISTENER", `a listener is a name per the view-name grammar — got ${JSON.stringify(listener)}`, { field: "match" });
 	}

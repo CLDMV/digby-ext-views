@@ -25,7 +25,7 @@ import { answer } from "@cldmv/rummage/answer";
 import { ViewError } from "./errors.mjs";
 import { isBroad, parseCidr, parsePrivateTable } from "./cidr.mjs";
 import { isDefaultView, isNameTaken, isViewName, RESERVED_VIEW_NAME } from "./names.mjs";
-import { CONTROL_CHARS, effectiveRecursionOf, ENTRY_LIMIT, isAnyAddress, isAnySources, isPublicRecursive, isZeroPair, LISTENER_LIMIT, normalizeStored, ORDER_MAX, SOURCE_LIMIT, VIEW_LIMIT } from "./limits.mjs";
+import { CONTROL_CHARS, effectiveRecursionOf, ENTRY_LIMIT, isAnyAddress, isAnySources, isPublicRecursive, LISTENER_LIMIT, nextOrder, normalizeStored, ORDER_MAX, SOURCE_LIMIT, storedSources, VIEW_LIMIT } from "./limits.mjs";
 import { entryCount } from "./classifier.mjs";
 
 // normalizeStored is the stored-row shape check the pass and check share (§6.4 step 3, §9.2): it lives in the
@@ -74,12 +74,6 @@ export function toAnswer(err) {
 	if (!(err instanceof ViewError)) return err;
 	const field = err.field ?? FIELD[err.code];
 	return answer(err.code, err.message, field ? { field } : {});
-}
-
-/** The default `order`: the highest stored order + 10 (10 when there are none), capped (§2.4). */
-function nextOrder(rows) {
-	const highest = rows.reduce((max, row) => (typeof row?.order === "number" && Number.isInteger(row.order) && row.order > max ? row.order : max), 0);
-	return Math.min(highest + 10, ORDER_MAX);
 }
 
 /**
@@ -176,36 +170,7 @@ export function validateViewWrite(mutation, current, by, deps) {
 	if (match.networks.length > 0) {
 		throw new ViewError("NETWORKS_NOT_YET", "match.networks is slice 4 — it must be empty for now", { field: "match" });
 	}
-	// The sources: "*" as written; everything else canonicalized; the both-/0s pair collapses to the token; the
-	// duplicate check runs after canonicalization.
-	const rawSources = match.sources;
-	let sources;
-	if (isAnySources(rawSources)) {
-		sources = ["*"];
-	} else {
-		const canonical = rawSources.map((source) => (source === "*" ? "*" : parseCidr(source).canonical));
-		// Exactly one 0.0.0.0/0 plus one ::/0 collapses to the token (§2.4). A doubled /0 of either family, or the
-		// v4 /0 beside the mapped ::ffff:0:0/96 (which canonicalizes to the v4 /0), is NOT the pair: it falls
-		// through to the duplicate check, because collapsing it would widen the view into the other family.
-		if (isZeroPair(canonical)) {
-			sources = ["*"];
-		} else {
-			sources = canonical;
-		}
-	}
-	for (const source of sources) {
-		if (source !== "*") parseCidr(source); // VR-8 on the canonical text (it parses by construction; a stored one may not)
-	}
-	if (sources.includes("*") && sources.length > 1) {
-		throw new ViewError("BAD_SOURCES", `"*" is the only source when present — it stands for both /0s`, { field: "match" });
-	}
-	const seen = new Set();
-	for (const source of sources) {
-		if (seen.has(source)) {
-			throw new ViewError("DUPLICATE_SOURCE", `${source} appears twice in one view`, { field: "match" });
-		}
-		seen.add(source);
-	}
+	const sources = storedSources(match.sources);
 	const listeners = match.listeners;
 	for (const listener of listeners) {
 		if (!isViewName(listener)) {

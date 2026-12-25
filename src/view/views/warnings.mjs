@@ -13,7 +13,7 @@
  */
 
 import { isNameTaken, isViewName } from "../../lib/names.mjs";
-import { isAnyAddress } from "../../lib/limits.mjs";
+import { isAnyAddress, nextOrder } from "../../lib/limits.mjs";
 import { isCidrText } from "../../lib/cidr.mjs";
 import { checkViews } from "../../lib/check.mjs";
 
@@ -68,7 +68,7 @@ export function liveWarnings({ draft, rows, defaultRow, publicRecursion, private
 	if (isNameTaken(watched, draft?.name, !existing)) return [];
 	const stored = watched.find((row) => row?.name === draft?.name);
 	const merged = {
-		...(stored ?? { name: draft?.name, order: 10 }),
+		...(stored ?? { name: draft?.name, order: nextOrder(watched) }),
 		name: draft?.name,
 		match: { networks: [], ...(stored?.match ?? {}), sources: [...(draft?.sources ?? [])], listeners: [...(draft?.listeners ?? [])] },
 		recursion: draft?.recursion === true,
