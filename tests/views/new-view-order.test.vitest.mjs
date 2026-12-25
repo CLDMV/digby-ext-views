@@ -56,6 +56,17 @@ describe("a new view's order", () => {
 		expect(lost(checkViews(deps([...rows, saved])).warnings)).toEqual(lost(preview()));
 	});
 
+	it.each([
+		["at the highest order, before a later name", [view("old", { order: limits.ORDER_MAX, sources: ["10.0.77.0/24"] })], ["old", "fresh"]],
+		["at the highest order, after an earlier name", [view("alpha", { order: limits.ORDER_MAX, sources: ["10.0.77.0/24"] })], ["fresh", "alpha"]],
+		["after a damaged view too", [...rows, { ...view("broken", { order: 90 }), recursion: "yes" }], ["fresh", "old"]]
+	])("is previewed as it is saved: %s", (_title, stored, loses) => {
+		const fresh = { name: "fresh", sources: ["10.0.77.0/24"], listeners: [], recursion: false, internal: false };
+		const saved = { ...write(stored, fresh.sources), id: "id-fresh" };
+		expect(lost(liveWarnings({ draft: fresh, rows: stored, defaultRow: null, publicRecursion: false, privateRanges: ["10.0.0.0/8"], existing: false }))).toEqual([loses]);
+		expect(lost(checkViews(deps([...stored, saved])).warnings)).toEqual([loses]);
+	});
+
 	it("leaves a stored view's own order alone", () => {
 		const out = liveWarnings({ draft: { name: "old", sources: ["10.0.77.0/24"], listeners: [], recursion: false, internal: false }, rows: [...rows, view("later", { order: 30, sources: ["10.0.77.0/24"] })], defaultRow: null, publicRecursion: false, privateRanges: ["10.0.0.0/8"] });
 		expect(lost(out)).toEqual([["later", "old"]]);

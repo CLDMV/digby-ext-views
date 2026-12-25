@@ -80,4 +80,28 @@ describe("a new view", () => {
 		expect(counted("late")).toBe(true);
 		expect(counted("other")).toBe(false);
 	});
+
+	it("is warned about with the name typed last, the field left as it is", async () => {
+		await until(() => !document.querySelector(".hui-sheet--open"));
+		buttonOf(rig.page, "Add view").click();
+		const sources = await until(() => part(document, "views-editor-sources")?.querySelector("input"));
+		sources.focus();
+		typeInto(sources, FIRST);
+		keydown(sources, "Enter");
+		await until(() => part(document, "views-editor-sources").textContent.includes(FIRST));
+		await until(() => shown().includes("needs a name"));
+		expect(shown()).toContain("needs a name");
+		const host = part(document, "views-editor-name");
+		const input = host.querySelector("input") ?? host;
+		input.focus();
+		typeInto(input, "named-last");
+		input.setSelectionRange(2, 2);
+		await until(() => shown().includes("loses an exact tie"));
+		expect(shown()).toContain(`"${FIRST}" in this view loses an exact tie to "office"`);
+		expect(shown()).not.toContain("needs a name");
+		expect(part(document, "views-editor-name").querySelector("input") ?? part(document, "views-editor-name")).toBe(input);
+		expect(document.activeElement).toBe(input);
+		expect([input.value, input.selectionStart, input.selectionEnd]).toEqual(["named-last", 2, 2]);
+		document.querySelector(".hui-sheet--open").close?.("api");
+	});
 });
