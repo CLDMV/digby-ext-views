@@ -16,7 +16,7 @@ const SHOWN_LIMIT = 40;
 
 /**
  * How a warning says which stored view it means: its name, or that it has none, and its place in the list in the
- * page's order. A nameless one gives its id too: rows without a name have no fixed order among themselves.
+ * page's order. A nameless one gives its id too: the list shows no name to find it by.
  * @param {unknown} view - the stored row, or what was normalized from it
  * @param {unknown[]} rows - every stored row, the damaged ones with them
  * @returns {string}

@@ -48,13 +48,19 @@ describe.each(PASSES)("%s: a damaged view is named", (_pass, run) => {
 		["a number", 7],
 		["nothing", undefined],
 		["empty", ""],
-		["only control characters and spaces", " \u0000\t\u009f "]
+		["only control characters and spaces", " \u0000\t\u009f "],
+		["only characters nobody sees", "\u200b\u202e\ufeff\u3164"]
 	])("as having no name when its name is %s", async (_title, name) => {
 		expect(await stored([view("lan", { order: 1 }), damaged(name, "a", 2)])).toEqual(['the view with no name (number 2 in the list, id a) fails rule BAD_NAME and is skipped']);
 	});
 
 	it("without control characters from its name", async () => {
 		const [message] = await stored([damaged("Bad\u0000\n\t\u001b\u007f\u0085Name", "a")]);
+		expect(message).toBe('view "BadName" (number 1 in the list) fails rule BAD_NAME and is skipped');
+	});
+
+	it("without the characters nobody sees", async () => {
+		const [message] = await stored([damaged("Bad\u200b\u202e\u2066\u00ad\u2028Name", "a")]);
 		expect(message).toBe('view "BadName" (number 1 in the list) fails rule BAD_NAME and is skipped');
 	});
 
@@ -75,6 +81,16 @@ describe.each(PASSES)("%s: a damaged view is named", (_pass, run) => {
 		const messages = await stored([damaged(first, "a"), damaged(second, "b")]);
 		expect(messages).toHaveLength(2);
 		expect(new Set(messages).size).toBe(2);
+	});
+
+	it("the place is the page's, however the rows were read, with damaged orders and names among them", async () => {
+		const rows = [damaged("Zed", "a", "first"), damaged("Abe", "b", 5), damaged(7, "c", 5), damaged("Mid", "d", {}), view("lan", { order: 3 }), damaged("LAN", "e", 5), damaged("LAN", "f", 5)];
+		const places = async (read) => Object.fromEntries((await run(read)).filter((warning) => warning.code === "BAD_STORED_VIEW").map((warning) => [warning.id, Number(/number (\d+) in the list/.exec(warning.message)?.[1])]));
+		const page = Object.fromEntries(orderedRows([...rows].reverse()).map((row, i) => [row.id, i + 1]));
+		delete page["id-lan"];
+		expect(await places(rows)).toEqual(page);
+		expect(await places([...rows].reverse())).toEqual(page);
+		expect(page).toEqual({ d: 1, a: 2, c: 4, b: 5, e: 6, f: 7 });
 	});
 
 	it("the place is the one the page's list gives", async () => {
