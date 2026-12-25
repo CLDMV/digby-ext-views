@@ -48,6 +48,14 @@ describe("a view with no number yet", () => {
 		expect(orders([row("a", 10), { ...row("z", 50), rowVersion: 1 }, row("n1")])).toEqual({ a: 10, z: 50, n1: 60 });
 	});
 
+	it("is not a stored row with no order, which stays where the server has it", () => {
+		const stored = [row("a", 10), row("c", 20), row("b")].map((r) => ({ ...r, rowVersion: 1 }));
+		expect(limits.numberedViews(stored)).toEqual(stored);
+		const { writes, after } = move(stored, "c", 1);
+		expect(writes).toEqual({ b: 10, a: 30 });
+		expect(listOf(after)).toEqual(["b", "c", "a"]);
+	});
+
 	it("is the only kind numbered: a damaged order stays, and stays first", () => {
 		for (const damaged of [Number.NaN, "7", null]) {
 			const rows = [row("a", 10), row("broken", damaged), row("new")];
@@ -110,7 +118,7 @@ describe("a view with no number yet", () => {
 			let renumbered = 0;
 			for (let run = 0; run < 3000; run++) {
 				// What the server holds: numbers that may be shared, now and then a damaged one.
-				const start = Array.from({ length: upTo(4) }, (_, i) => ({ ...named(`a${i}`), order: random() < 0.1 ? null : 10 * (1 + upTo(4)), rowVersion: 1 }));
+				const start = Array.from({ length: upTo(4) }, (_, i) => ({ ...named(`a${i}`), order: random() < 0.1 ? [null, undefined][upTo(2)] : 10 * (1 + upTo(4)), rowVersion: 1 }));
 				let device = start;
 				let server = start;
 				const story = [start.map((r) => r.order)];
@@ -130,7 +138,7 @@ describe("a view with no number yet", () => {
 						asked.splice(to, 0, key);
 						const writes = new Map(plan(limits.numberedViews(device), key, to).map((w) => [w.id, w.order]));
 						const written = (rows) => rows.map((r) => (writes.has(r.id) ? { ...r, order: writes.get(r.id) } : r));
-						if (shown.some((r) => r.waiting) && new Set(shown.map((r) => r.order)).size < shown.length) renumbered += 1;
+						if (writes.size > 0 && shown.some((r) => r.waiting) && new Set(shown.map((r) => r.order)).size < shown.length) renumbered += 1;
 						device = written(device);
 						server = written(server);
 						story.push([key, to]);
