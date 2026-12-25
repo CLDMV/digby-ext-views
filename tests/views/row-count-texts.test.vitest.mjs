@@ -93,9 +93,8 @@ describe("the editor's live check keeps what zones said", () => {
 	});
 
 	it("a zone of a listed view that is left out", () => {
-		const damaged = [{ ...view("lan"), recursion: "no" }];
 		const checked = [{ code: "DANGLING_ZONE_VIEW", view: "lan", zone: "example.com." }];
-		expect(live("lan", {}, checked, [{ ...damaged[0], order: "first" }])).toEqual([["DANGLING_ZONE_VIEW", "example.com."]]);
+		expect(live("lan", {}, checked, [{ ...view("lan"), order: "first" }])).toEqual([["DANGLING_ZONE_VIEW", "example.com."]]);
 	});
 
 	it.each([
