@@ -78,6 +78,14 @@ describe("a view edited offline", () => {
 		onlyRedrawn(before, "bravo");
 	});
 
+	it("shows a new default at once, though no view changed", async () => {
+		const before = drawn();
+		buttonOf(rowOf(rig.page, "alpha"), "Make default").click();
+		await until(() => said("alpha").includes("default"));
+		expect(said("alpha")).toContain("default");
+		onlyRedrawn(before, "alpha");
+	});
+
 	it("gets its old content back when the server refuses the edit", async () => {
 		rig.r.setOnline(true);
 		await until(() => rig.outbox().length === 0);
