@@ -163,6 +163,25 @@ export function nextOrder(rows) {
 	return Math.min(highest + 10, ORDER_MAX);
 }
 
+/** One source as it is stored: "*" as written, anything else canonical; a `ViewError` when it does not parse. */
+function readSource(source) {
+	return source === "*" ? { canonical: "*" } : readCidr(source);
+}
+
+/**
+ * The sources a stored view holds, to ask whether a write adds one (CLDMV/digby#155): each read as it would be stored, so
+ * another spelling of a source is that source and the two /0s are "*". What can't be read counts for nothing.
+ * @param {unknown} raw - the stored `match.sources`
+ * @returns {string[]}
+ */
+export function heldSources(raw) {
+	const canonical = listOf(raw)
+		.map(readSource)
+		.filter((range) => !(range instanceof ViewError))
+		.map((range) => range.canonical);
+	return isZeroPair(canonical) ? ["*"] : canonical;
+}
+
 /** The source list, or the first rule it breaks. It never throws: `fieldFault` answers with what it finds. */
 function readSources(raw) {
 	let sources = ["*"];
@@ -170,7 +189,7 @@ function readSources(raw) {
 		const canonical = [];
 		// Array.from: a hole in the list is an entry that does not parse
 		for (const source of Array.from(raw)) {
-			const range = source === "*" ? { canonical: "*" } : readCidr(source);
+			const range = readSource(source);
 			if (range instanceof ViewError) return { fault: range };
 			canonical.push(range.canonical);
 		}

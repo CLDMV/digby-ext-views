@@ -25,7 +25,7 @@ import { answer } from "@cldmv/rummage/answer";
 import { ViewError } from "./errors.mjs";
 import { isBroad, parseCidr, parsePrivateTable } from "./cidr.mjs";
 import { isDefaultView, isNameTaken, isViewName, RESERVED_VIEW_NAME } from "./names.mjs";
-import { effectiveRecursionOf, ENTRY_LIMIT, isAnyAddress, isAnySources, isPublicRecursive, listOf, matchObjectFault, nextOrder, normalizeStored, settingsFault, VIEW_LIMIT } from "./limits.mjs";
+import { effectiveRecursionOf, ENTRY_LIMIT, heldSources, isAnyAddress, isAnySources, isPublicRecursive, matchObjectFault, nextOrder, normalizeStored, settingsFault, VIEW_LIMIT } from "./limits.mjs";
 import { entryCount } from "./classifier.mjs";
 
 // normalizeStored is the stored-row shape check the pass and check share (§6.4 step 3, §9.2): it lives in the
@@ -188,8 +188,8 @@ export function validateViewWrite(mutation, current, by, deps) {
 			} else if (after.internal === false && current?.internal === true) {
 				why = "clearing internal on a public-recursive view is refused";
 			} else {
+				const held = heldSources(current?.match?.sources);
 				for (const source of sources) {
-					const held = listOf(current?.match?.sources);
 					const wasThere = isAnySources(held) || held.includes(source);
 					const wide = isAnyAddress(source) || isBroad(parseCidr(source), privateTable);
 					if (wide && !wasThere) {
