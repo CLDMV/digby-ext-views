@@ -11,7 +11,7 @@
  * runs it directly and the page's wiring only renders what it answers.
  */
 
-import { stuckReason } from "../../lib/findings.mjs";
+import { serverViews, stuckReason } from "../../lib/findings.mjs";
 import { fieldFault, hasOrder, listOf, nextOrder, orderedViews, orderWriteFault, shownDescription } from "../../lib/limits.mjs";
 import { viewCalled } from "../../lib/view-set.mjs";
 import { isDefaultView } from "../../lib/names.mjs";
@@ -126,10 +126,12 @@ export function leavingLines(named) {
 	return lines;
 }
 
-/** The notices the header shows (§16): the classifier's last fault, a push the server has not received, and why a
- * stuck run matters (`stuckReason`), which is shown instead of the other two. */
+/** The notices the header shows (§16): the classifier's last fault, a push the server has not received, why a stuck run
+ * matters (`stuckReason`, shown instead of all the others) and, after any fault, that the server answers with no views
+ * or may not (`serverViews`), which takes the place of the fault's "the previous one is still serving". */
 export function noticeState(status) {
-	return { fault: !!status?.lastFault && !status.lastFault.push, push: !!status?.push && status.push.ok === false, stuck: stuckReason(status) ?? undefined };
+	const views = status?.lastFault ? serverViews(status) : "some";
+	return { fault: !!status?.lastFault && !status.lastFault.push, push: !!status?.push && status.push.ok === false, stuck: stuckReason(status) ?? undefined, served: views === "some" ? undefined : views };
 }
 
 /**

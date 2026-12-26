@@ -73,6 +73,8 @@ export function activate(context) {
 	// activated BEFORE this leaf runs. `self` is in-call-only — activate is a call, so this is the one place the
 	// capture resolves; the tick carries it into every push.
 	const push = self.server.snapshot.set;
+	// What the server answers with (CLDMV/digby#159): asked while a failed or stuck run is to be reported.
+	const serving = self.server.snapshot.served;
 	// THE SETTINGS READER (§3.3): the passes read `privateRanges` and `publicRecursion` through
 	// `context.storage.settings.get` captured HERE — the jobs run with no verified caller, where
 	// `self.host.settings.get` would throw. One reader serves every path (§6.2).
@@ -93,6 +95,7 @@ export function activate(context) {
 		query: (type) => recordsQuery(type),
 		apply: (mutation) => recordsApply(mutation),
 		push,
+		served: () => serving(),
 		readSetting: settingsGet,
 		announceStatus,
 		announceCheck

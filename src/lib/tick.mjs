@@ -32,6 +32,8 @@ export const BACKOFF_MS = 5000;
 /** A run open for longer than this is stuck (CLDMV/digby#140). It is not cut off or run a second time beside itself: a
  * store that answers late must not meet a second run. */
 export const STUCK_MS = 60_000;
+/** How long the server has to say what it answers with before that counts as unknown (CLDMV/digby#159). */
+export const ASK_MS = 1000;
 
 /** A push failure, rethrown for the run's rejection handler. The real cause may be a frozen Error, a string or null
  * — a rejection is never mutated (the r2 review's should-fix) — so it rides here, and the handler keeps `dirty`
@@ -48,11 +50,12 @@ class PushFailure extends Error {
  * @param {{ query(type: string): Promise<object[]>, apply(mutation: object): Promise<unknown>, push(kind: string, snapshot: object): Promise<{ ok: true, version: number }>, readSetting(name: string): Promise<unknown>, log?(message: string): void, now?(): number }} deps -
  *   `query` the store read (views' own partition), `apply` the record apply the seed writes through, `push` the
  *   server's `snapshot.set` (captured at activate), `readSetting` the captured settings reader (§3.3); `log` the
- *   failure line (default console.warn); `now` the clock (tests pin it)
- * @returns {{ run(): Promise, watch(): void, markDirty(): void, compile(): Promise<{ ok: boolean, version?: number }>, stop(): void, flags(): object }}
+ *   failure line (default console.warn); `now` the clock (tests pin it); `served` the server's `snapshot.served`, asked
+ *   only while a failed or stuck run is to be reported, with `limit` ms to answer (without it nothing is asked)
+ * @returns {{ run(): Promise, watch(): Promise|void, markDirty(): void, compile(): Promise<{ ok: boolean, version?: number }>, stop(): void, flags(): object }}
  *   — `run` always answers a promise (a skipped tick a resolved one)
  */
-export function createTick({ query, apply, push, readSetting, announceStatus = () => {}, announceCheck = () => {}, log = (message) => void (console.warn ?? console.error ?? console.log).call(console, `[digby-ext-views] ${message}`), now = () => Date.now() } = {}) {
+export function createTick({ query, apply, push, served, limit = ASK_MS, readSetting, announceStatus = () => {}, announceCheck = () => {}, log = (message) => void (console.warn ?? console.error ?? console.log).call(console, `[digby-ext-views] ${message}`), now = () => Date.now() } = {}) {
 	/** The sequence counter: one number per pass, taken when the pass starts (§6.3). */
 	let seqCounter = 0;
 	/** The highest sequence number that has swapped a snapshot. */
@@ -65,8 +68,11 @@ export function createTick({ query, apply, push, readSetting, announceStatus = (
 	let backoffUntil = 0;
 	/** The in-flight run, or null. */
 	let inFlight = null;
-	/** When it began. It stays out of the status, which is announced on every change; only `stuck` goes in. */
-	let startedAt = 0;
+	/** When its pass began, null once the pass has ended. It stays out of the status, which is announced on every change;
+	 * only `stuck` goes in. */
+	let startedAt = null;
+	/** How many pushes the server has taken: an answer older than the last one says nothing any more. */
+	let pushes = 0;
 	/** The `compile` leaf's waiters: { want, resolve, reject } — resolved by the first pass that starts after their call. */
 	const waiters = [];
 	/** Set by `stop()` (deactivate): a run in flight neither seeds, swaps nor pushes past the check. */
@@ -92,11 +98,33 @@ export function createTick({ query, apply, push, readSetting, announceStatus = (
 
 	const sync = () => writeStatus({ ...statusNow(), dirty, seedPending, pushPending });
 
-	const recordFault = (message, err, push) => {
+	/** What the server answers with: a version, null for none, `"unknown"` without a usable answer in time. */
+	const ask = () =>
+		new Promise((resolve) => {
+			const timer = setTimeout(resolve, limit, "unknown");
+			const done = (value) => {
+				clearTimeout(timer);
+				resolve(value);
+			};
+			new Promise((answered) => answered(served())).then(
+				(answer) => done(answer?.views === null || Number.isInteger(answer?.views) ? answer.views : "unknown"),
+				// catch-exempt: a question to the server that fails answers "unknown", which the findings say in words
+				() => done("unknown")
+			);
+		});
+
+	/** Hands `write` what the server says, to write with the report it belongs to. */
+	const withServed = (write) => {
+		if (!served) return write({});
+		const before = pushes;
+		return ask().then((views) => write(pushes === before ? { served: views } : {}));
+	};
+
+	const recordFault = (message, err, push, heard) => {
 		const cause = err?.message ?? String(err);
 		const at = new Date(now()).toISOString();
 		// `since` is the first failure in a row; `at` moves with every try.
-		writeStatus({ ...statusNow(), lastFault: { message: `${message} — ${cause}`, since: statusNow().lastFault?.since ?? at, at, push } });
+		writeStatus({ ...statusNow(), ...heard, lastFault: { message: `${message} — ${cause}`, since: statusNow().lastFault?.since ?? at, at, push } });
 		log(`${message}: ${cause}`);
 	};
 
@@ -137,6 +165,7 @@ export function createTick({ query, apply, push, readSetting, announceStatus = (
 				try {
 					const answer = await push("views", out.snapshot);
 					pushPending = false;
+					pushes += 1;
 					writeStatus({ ...statusNow(), served: answer.version, push: { ok: true, version: answer.version, at: new Date(now()).toISOString() } });
 				} catch (err) {
 					writeStatus({ ...statusNow(), push: { ok: false, code: err?.code ?? "PUSH_FAILED", at: new Date(now()).toISOString() } });
@@ -146,6 +175,7 @@ export function createTick({ query, apply, push, readSetting, announceStatus = (
 			finished = true;
 			return out;
 		} finally {
+			startedAt = null;
 			writeStatus({ ...statusNow(), dirty, seedPending, pushPending, stuck: null, ...(finished ? { lastFault: null } : {}) });
 			if (!stopped && (ranDirty || !finished)) announceCheck(); // §8.2: after a dirty pass or a fault, never after an idle tick
 		}
@@ -180,24 +210,35 @@ export function createTick({ query, apply, push, readSetting, announceStatus = (
 					settle(seq, null, out);
 					return out;
 				},
-				(err) => {
-					inFlight = null;
-					const push = err instanceof PushFailure;
-					if (!push) {
-						dirty = true; // a push failure leaves the store clean — only the push retries
-						sync(); // the status owes the retry too: dirty again, for the whole backoff
-					}
-					backoffUntil = now() + BACKOFF_MS;
-					recordFault(push ? "the server did not take the views; the tick retries after the backoff" : "the compile pass failed; the tick retries after the backoff", push ? err.cause : err, push);
-					settle(seq, err, null);
-				}
+				(err) =>
+					// The fault and what the server says about it go into the status in one write.
+					withServed((heard) => {
+						inFlight = null;
+						const push = err instanceof PushFailure;
+						if (!push) {
+							dirty = true; // a push failure leaves the store clean — only the push retries
+							sync(); // the status owes the retry too: dirty again, for the whole backoff
+						}
+						backoffUntil = now() + BACKOFF_MS;
+						recordFault(push ? "the server did not take the views; the tick retries after the backoff" : "the compile pass failed; the tick retries after the backoff", push ? err.cause : err, push, heard);
+						settle(seq, err, null);
+						return null;
+					})
 			);
 			return inFlight;
 		},
-		/** Says once that the run in progress is stuck (CLDMV/digby#140). It has a scheduler job of its own: the
+		/** Says that the run in progress is stuck (CLDMV/digby#140), and keeps what the server answers with up to date
+		 * while there is that or a failed run to report (CLDMV/digby#159). It has a scheduler job of its own: the
 		 * scheduler skips a job whose run has not ended, so `run` is not called again while it hangs. */
 		watch() {
-			if (inFlight && now() - startedAt > STUCK_MS) writeStatus({ ...statusNow(), stuck: { since: new Date(startedAt).toISOString() } });
+			const began = startedAt;
+			const hung = began !== null && now() - began > STUCK_MS;
+			if (!hung && !statusNow().lastFault) return undefined;
+			return withServed((heard) => {
+				// the pass may have ended while the server was asked
+				const still = hung && startedAt === began;
+				writeStatus({ ...statusNow(), ...heard, ...(still ? { stuck: { since: new Date(began).toISOString() } } : {}) });
+			});
 		},
 		/** The data:changed mark — the listener filters the frame's type; this just stamps the flag. */
 		markDirty() {

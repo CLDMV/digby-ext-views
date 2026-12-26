@@ -52,14 +52,29 @@ export function skippedOf(before, warnings, rows, at) {
 }
 
 /**
+ * Does the server answer with views from us (CLDMV/digby#159)? Every reason and notice that depends on it asks here.
+ * `served` is what the tick last heard: the version of the views the server took or says it has, null while it says it has
+ * none, `"unknown"` when it was asked and gave no answer.
+ * @param {object} status - `statusNow()`'s answer
+ * @returns {"some"|"none"|"unknown"}
+ */
+export function serverViews(status) {
+	if (status.served === "unknown") return "unknown";
+	return status.served === null ? "none" : "some";
+}
+
+/** The reason of a run that does not end, by what the server answers with. */
+const STUCK_REASONS = { some: "stuck", none: "stuck-start", unknown: "stuck-unknown" };
+
+/**
  * Why a run that does not end matters, or null while none is stuck (the tick says when one is, CLDMV/digby#140). The
  * health finding and the page's notice both ask here.
  * @param {object|null} status - `statusNow()`'s answer
- * @returns {"stuck"|"stuck-start"|null} `stuck-start` while the server has no views at all
+ * @returns {"stuck"|"stuck-start"|"stuck-unknown"|null} `stuck-start` while the server has no views at all
  */
 export function stuckReason(status) {
 	if (!status?.stuck) return null;
-	return status.served === null ? "stuck-start" : "stuck";
+	return STUCK_REASONS[serverViews(status)];
 }
 
 /**
@@ -75,14 +90,14 @@ export function findingsOf(status) {
 	if (stuck) {
 		list.push({ code: "views.push", subject: "views", weight: stuck === "stuck-start" ? "outage" : "risk", since: status.stuck.since, reason: stuck, values: {}, link: "views" });
 	} else if (fault) {
-		// Until the server has taken a version it has no views at all, and answers every question with an error.
-		const none = status.served === null;
+		// A server with no views at all answers every question with an error. Whether it has none may not be known.
+		const views = serverViews(status);
 		list.push({
 			code: "views.push",
 			subject: "views",
-			weight: none ? "outage" : "risk",
+			weight: views === "none" ? "outage" : "risk",
 			since: fault.since,
-			reason: none ? "start" : fault.push ? "push" : "compile",
+			reason: views === "none" ? "start" : views === "unknown" ? "unknown" : fault.push ? "push" : "compile",
 			values: { error: fault.message.slice(0, TEXT_LIMIT) },
 			link: "views"
 		});

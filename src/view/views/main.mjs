@@ -205,7 +205,8 @@ export function render(host, ctx, mount) {
 
 	const faultNotice = ui.notice({ textKey: "views.lastFaultNotice", tone: "warn" });
 	const pushNotice = ui.notice({ textKey: "views.pushNotice", tone: "warn" });
-	const stuckNotices = { stuck: ui.notice({ textKey: "views.stuckNotice", tone: "warn" }), "stuck-start": ui.notice({ textKey: "views.stuckStartNotice", tone: "warn" }) };
+	const servedNotices = { none: ui.notice({ textKey: "views.noneNotice", tone: "warn" }), unknown: ui.notice({ textKey: "views.unknownNotice", tone: "warn" }) };
+	const stuckNotices = { stuck: ui.notice({ textKey: "views.stuckNotice", tone: "warn" }), "stuck-start": ui.notice({ textKey: "views.stuckStartNotice", tone: "warn" }), "stuck-unknown": ui.notice({ textKey: "views.stuckUnknownNotice", tone: "warn" }) };
 	const statusNotice = ui.notice({ textKey: "views.statusUnavailable", tone: "neutral" });
 	const checkNotice = ui.notice({ textKey: "views.checkUnavailable", tone: "neutral" });
 	// §9.3 kind 5: a renderer read's or write's LOCAL rejection shows here — a page notice whose text is an i18n
@@ -213,6 +214,7 @@ export function render(host, ctx, mount) {
 	const localNotice = ui.notice({ tone: "warn" });
 	faultNotice.setVisible(false);
 	pushNotice.setVisible(false);
+	for (const notice of Object.values(servedNotices)) notice.setVisible(false);
 	for (const [reason, notice] of Object.entries(stuckNotices)) {
 		notice.setVisible(false);
 		notice.dataset.testid = `views-notice-${reason}`;
@@ -251,6 +253,7 @@ export function render(host, ctx, mount) {
 	root.appendChild(header);
 	root.appendChild(faultNotice);
 	root.appendChild(pushNotice);
+	root.append(...Object.values(servedNotices));
 	root.append(...Object.values(stuckNotices));
 	root.appendChild(statusNotice);
 	root.appendChild(checkNotice);
@@ -751,7 +754,8 @@ export function render(host, ctx, mount) {
 	// ---- the status chips ----
 	const paintStatus = () => {
 		const state = noticeState(status);
-		faultNotice.setVisible(state.fault && !state.stuck);
+		faultNotice.setVisible(state.fault && !state.served && !state.stuck);
+		for (const [views, notice] of Object.entries(servedNotices)) notice.setVisible(state.served === views && !state.stuck);
 		pushNotice.setVisible(state.push && !state.stuck);
 		for (const [reason, notice] of Object.entries(stuckNotices)) notice.setVisible(state.stuck === reason);
 		if (!status) {
