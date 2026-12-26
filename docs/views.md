@@ -46,7 +46,15 @@ Says which busy devices would stop counting as inside (in an internal view that 
 - `{ type: "view-default", op, id, fields }`
 - `{ type: "setting", name, value }`, where `name` is `privateRanges` or `publicRecursion`
 
-The answer is the server's (`server.askers.leaving`): a list of `{ address, listener, asked, before, after }`, at most 64, with `before` and `after` as `{ view, internal, recursion }`. A change the write rules refuse is refused with the same code. Anything else that can't be judged, an unknown `id` included, is `BAD_VIEW` on `change`; it is never answered with an empty list. It is views' own leaf: not public, and there is no command of it. It has no gate of its own, and its answer holds devices' addresses, so anything that shows the answer to a person has to be for administrators only.
+The answer is the server's (`server.askers.leaving`): a list of `{ address, listener, asked, before, after }`, at most 64, with `before` and `after` as `{ view, internal, recursion }`. A change the write rules refuse is refused with the same code. Anything else that can't be judged, an unknown `id` included, is `BAD_VIEW` on `change`; it is never answered with an empty list. The leaf is views' own: not public, and with no gate. Its answer holds devices' addresses, so what a person can reach is another leaf, the command `views.leaving`, which answers only an administrator (a read-only one too) and refuses everybody else with `PERMISSION_DENIED`.
+
+#### When the page asks
+
+The page asks before it saves in the view editor and before it takes another default view. If the server names busy devices, a question lists up to three of them and how many more there are, with "Save anyway" and "Cancel". Cancel writes nothing: the editor keeps what was typed, and the default picker goes back to the stored view.
+
+The question never holds up a save. When the device is offline, the command is refused or fails, or nothing has answered after 2 seconds, the save goes ahead. Except when offline, the page then says that it couldn't check.
+
+The page doesn't ask before a view is moved, which shows at once and is taken back with one key, and can't ask before `privateRanges` or `publicRecursion` is changed, which happens on the settings page.
 
 ## Removing a view and zones (CLDMV/digby#94)
 

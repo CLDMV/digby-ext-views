@@ -126,6 +126,16 @@
 		testerVersion: "Version",
 		yes: "yes",
 		no: "no",
+		leaving: {
+			title: "Some devices would lose their names",
+			confirm: "Save anyway",
+			cancel: "Cancel",
+			outside: "{address} asked {asked} questions in the last 10 minutes. After this change it counts as a stranger, and names on the internet fail for every device behind it.",
+			recursion: "{address} asked {asked} questions in the last 10 minutes. After this change its view can't look up names on the internet, so they fail for every device behind it.",
+			limited: "{address} asked {asked} questions in the last 10 minutes. After this change it counts as a stranger: it can ask less at once and sees no private names.",
+			more: "and {count} more",
+			unchecked: "Couldn't check whether any device would lose its names."
+		},
 		field: {
 			BAD_NAME: "\"{value}\" is not a view name: 1-32 characters, a lowercase letter first, no trailing hyphen",
 			BAD_SOURCE: "\"{value}\" is not an address or CIDR",

@@ -19,8 +19,9 @@
  * `check`, and the server's leaf says who drops out. It writes nothing and leaves the current snapshot alone, so it has to be asked
  * before the write: after it, those devices are outside already.
  *
- * No gate of its own: it is for this package's own use, not public and with no command. Its answer holds devices' addresses, so
- * whatever puts it before a person or a page must first ask `self.host.admin.require("views.leaving")`.
+ * No gate of its own: it is for this package's own use and not public. Its answer holds devices' addresses, so whatever puts it
+ * before a person or a page must first ask `self.host.admin.require("views.leaving")`, as `admin/leaving.mjs` does for the
+ * command.
  */
 
 import { self } from "@cldmv/rummage/runtime";

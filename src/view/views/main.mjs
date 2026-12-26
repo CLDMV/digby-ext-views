@@ -34,13 +34,16 @@
  * paths — never `rules.mjs` (§2.5).
  */
 
-import { orderedRows, reorderWrites, moveBlocker, draftFromRow, changedFields, defaultWrite, noticeState, rowShown, rowKey, splitWarnings, looseWords, listenerOptions, testerFields, editorWarnings } from "./page.mjs";
+import { orderedRows, reorderWrites, moveBlocker, draftFromRow, changedFields, defaultWrite, noticeState, rowShown, rowKey, splitWarnings, looseWords, listenerOptions, testerFields, editorWarnings, leavingLines } from "./page.mjs";
 import { validateDraft, liveWarnings } from "./warnings.mjs";
 import { isAnySources, listOf, nameFault, numberedViews, orderWriteFault, settingsFault } from "../../lib/limits.mjs";
 import { isNameTaken } from "../../lib/names.mjs";
 
 /** How long a keystroke waits before the live warnings rebuild (§16). */
 const WARN_DEBOUNCE_MS = 300;
+
+/** How long a save waits for the server to say which devices would lose their names. After that it goes ahead. */
+const LEAVING_WAIT_MS = 2000;
 
 /** The record types are declared ONCE per renderer session (the data facade's own rule — declare types in
  * activate, never per render; the r2 review's nit): a re-register on every open of the page would pile sources. */
@@ -491,7 +494,50 @@ export function render(host, ctx, mount) {
 		}
 	};
 
-	const setDefault = (view) => {
+	// ---- before a save: which devices would be without the internet ----
+	const leavingBody = (named) => {
+		const body = document.createElement("div");
+		for (const { key, params } of leavingLines(named)) {
+			const line = document.createElement("p");
+			line.textContent = t(key, params);
+			body.appendChild(line);
+		}
+		return body;
+	};
+
+	/**
+	 * Whether to go on with a save. It asks the person only when the server names devices; when there is no answer to be had,
+	 * the save goes ahead.
+	 * @param {object} change - what is about to be written, as `views.leaving` takes it
+	 * @param {() => boolean} wanted - whether the save is still wanted: the page is there and nothing has taken its place
+	 */
+	const mayLeave = async (change, wanted) => {
+		settle("leaving");
+		let timer;
+		const late = new Promise((done) => (timer = setTimeout(done, LEAVING_WAIT_MS, null)));
+		const [answer] = await Promise.allSettled([Promise.race([ctx.data.online("views.leaving", change), late])]);
+		clearTimeout(timer);
+		if (!wanted()) return false;
+		const named = answer.status === "fulfilled" ? answer.value : null;
+		if (!Array.isArray(named)) {
+			// Being offline, the app says itself.
+			if (answer.reason?.code !== "offline") raise("leaving", t("leaving.unchecked"));
+			return true;
+		}
+		if (named.length === 0) return true;
+		const yes = await ctx.extensions.get("modal").confirm(leavingBody(named), { title: t("leaving.title"), confirmLabel: t("leaving.confirm"), cancelLabel: t("leaving.cancel") });
+		return yes && wanted();
+	};
+
+	// Only the last default chosen is written: one still being asked about is dropped.
+	let choices = 0;
+	const setDefault = async (view) => {
+		const choice = ++choices;
+		const wanted = () => root.isConnected && choice === choices;
+		if (!(await mayLeave({ type: "view-default", ...defaultWrite(defaultRow, view) }, wanted))) {
+			if (wanted()) paintDefault(); // the picker shows the stored view again
+			return;
+		}
 		const write = defaultWrite(defaultRow, view);
 		const records = ctx.data.records("view-default", { scopeId: "" });
 		// The watch lands a create's row before `create` returns, so the next pick already sees it as `defaultRow`. The
@@ -686,12 +732,14 @@ export function render(host, ctx, mount) {
 		// NO catch: the write's rejection propagates to the sheet, whose save contract keeps the form open with
 		// the reason (§9.3 kind 5's exclusions — the editor's save is not a page notice). A server refusal never
 		// reaches this promise (a facade write resolves on the local write) — the sheet's record banner shows it.
-		if (refs.existing) {
-			const fields = fieldsToSave(refs);
-			if (Object.keys(fields).length > 0) await records.update(refs.row.id, fields);
-		} else {
-			await records.create({ name: refs.draft.name, description: refs.draft.description === "" ? null : refs.draft.description, match: { networks: [], sources: [...refs.draft.sources], listeners: [...refs.draft.listeners] }, recursion: refs.draft.recursion, internal: refs.draft.internal });
-		}
+		// What is asked about is what is written.
+		const change = refs.existing
+			? { type: "view", op: "update", id: refs.row.id, fields: fieldsToSave(refs) }
+			: { type: "view", op: "create", fields: { name: refs.draft.name, description: refs.draft.description === "" ? null : refs.draft.description, match: { networks: [], sources: [...refs.draft.sources], listeners: [...refs.draft.listeners] }, recursion: refs.draft.recursion, internal: refs.draft.internal } };
+		if (refs.existing && Object.keys(change.fields).length === 0) return true;
+		if (!(await mayLeave(change, () => root.isConnected && editorRefs === refs))) return false; // the form keeps what was typed
+		if (refs.existing) await records.update(change.id, change.fields);
+		else await records.create(change.fields);
 		return true;
 	};
 

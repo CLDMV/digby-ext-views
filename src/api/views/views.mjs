@@ -134,6 +134,8 @@ export function activate(context) {
 	context.commands.register("views.check", self.views.check);
 	context.commands.register("views.list", self.views.list);
 	context.commands.register("views.status", self.views.status);
+	// The answer holds devices' addresses, so what is registered asks for an administrator first.
+	context.commands.register("views.leaving", self.views.admin.leaving);
 }
 
 export function deactivate() {

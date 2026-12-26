@@ -102,6 +102,30 @@ export function defaultWrite(defaultRow, view) {
 	return { op: "create", fields: { view } };
 }
 
+/** How many addresses the question before a save names; the rest are counted. */
+const LEAVING_NAMED = 3;
+
+/** What becomes of one busy address, from where the server says it would stand: the key of its sentence. */
+function leavingKey({ internal, recursion }) {
+	if (internal) return "recursion";
+	return recursion ? "limited" : "outside";
+}
+
+/**
+ * The lines of the question before a save: one for each address `views.leaving` names, at most three, then how many more. An
+ * address named on two listeners gets the line of the one it asked more on.
+ * @param {{ address: string, asked: number, after: { internal: boolean, recursion: boolean } }[]} named
+ * @returns {{ key: string, params: object }[]}
+ */
+export function leavingLines(named) {
+	const byAddress = new Map();
+	for (const entry of named) if (!(byAddress.get(entry.address)?.asked >= entry.asked)) byAddress.set(entry.address, entry);
+	const all = [...byAddress.values()];
+	const lines = all.slice(0, LEAVING_NAMED).map((entry) => ({ key: `leaving.${leavingKey(entry.after)}`, params: { address: entry.address, asked: entry.asked } }));
+	if (all.length > LEAVING_NAMED) lines.push({ key: "leaving.more", params: { count: all.length - LEAVING_NAMED } });
+	return lines;
+}
+
 /** The notices the header shows (§16): the classifier's last fault, a push the server has not received, and why a
  * stuck run matters (`stuckReason`), which is shown instead of the other two. */
 export function noticeState(status) {

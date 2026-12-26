@@ -80,6 +80,7 @@ export default {
 	// THE ONLINE OPERATIONS (§8.2): their answers only exist on the server, so a device calls them through
 	// ctx.data.online — an offline call rejects at once with the standard offline state the action button renders.
 	online: {
-		"views.classify": { reason: "Answers from the classifier compiled on the server" }
+		"views.classify": { reason: "Answers from the classifier compiled on the server" },
+		"views.leaving": { reason: "Asks the server which addresses are busy now" }
 	}
 };
