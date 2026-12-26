@@ -21,7 +21,7 @@
 
 import { self } from "@cldmv/rummage/runtime";
 import { toAnswer, validateDefaultWrite } from "../../../lib/rules.mjs";
-import { readSettingOf } from "../../../lib/state.mjs";
+import { readStored } from "../../../lib/state.mjs";
 
 /**
  * @param {{ op: string, recordType: string, id?: string, fields?: object, scopeId?: string, base?: object }} mutation
@@ -31,15 +31,12 @@ import { readSettingOf } from "../../../lib/state.mjs";
  * @throws an answer — the first DR rule the write breaks, or a faulting read rethrown unchanged
  */
 export async function validate(mutation, current, by) {
-	const rows = await self.host.records.query("view");
-	const [defaultRow = null] = await self.host.records.query("view-default");
-	const publicRecursion = (await readSettingOf("publicRecursion")) === true;
-	const privateRanges = await readSettingOf("privateRanges");
+	const stored = await readStored((type) => self.host.records.query(type));
 	// The refusal path itself (§9.3 rule b): a ViewError becomes an answer for the store, anything else is a fault
 	// and is rethrown unchanged; the handler always throws.
 	try {
 		// The store's apply takes the verdict's `fields` — the normalized shape to write (as the view leaf above).
-		return { fields: validateDefaultWrite(mutation, current, by, { rows, defaultRow, publicRecursion, privateRanges }) };
+		return { fields: validateDefaultWrite(mutation, current, by, stored) };
 	} catch (err) {
 		throw toAnswer(err); // always throws
 	}

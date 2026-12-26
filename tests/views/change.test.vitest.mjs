@@ -114,6 +114,8 @@ describe("withChange", () => {
 		["another op", { type: "view", op: "batch", id: "id-home" }],
 		["another setting", { type: "setting", name: "other", value: 1 }],
 		["a setting with no value", { type: "setting", name: "privateRanges" }],
+		["the private ranges taken back", { type: "setting", name: "privateRanges", value: null }],
+		["the switch taken back", { type: "setting", name: "publicRecursion", value: null }],
 		["a switch that is neither on nor off", { type: "setting", name: "publicRecursion", value: "true" }],
 		["a create with a stored id", { type: "view", op: "create", id: "id-home", fields: { name: "guest" } }],
 		["an unknown id", update({ order: 2 }, "id-gone")],

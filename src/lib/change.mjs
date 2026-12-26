@@ -35,7 +35,10 @@ function applied(state, change) {
 	if (!isObject(change)) unjudged("a change is an object, or a list of them");
 	const { type, op, id, fields, name, value } = change;
 	if (type === "setting") {
-		if (!SETTINGS.includes(name) || value === undefined) unjudged(`a setting is one of ${SETTINGS.join(", ")}, with a value`);
+		if (!SETTINGS.includes(name)) unjudged(`a setting is one of ${SETTINGS.join(", ")}`);
+		// null takes the stored value back. What applies then is the app's own default if it has one, and the host tells that only
+		// while nothing is stored.
+		if (value === undefined || value === null) unjudged("a setting needs a value: what it falls back to isn't known before it is taken back");
 		if (name === "publicRecursion" && typeof value !== "boolean") unjudged("publicRecursion is true or false");
 		return { ...state, [name]: value };
 	}

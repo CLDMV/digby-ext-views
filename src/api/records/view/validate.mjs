@@ -22,7 +22,7 @@
 
 import { self } from "@cldmv/rummage/runtime";
 import { toAnswer, validateViewWrite } from "../../../lib/rules.mjs";
-import { readSettingOf } from "../../../lib/state.mjs";
+import { readStored } from "../../../lib/state.mjs";
 import { askZones } from "../../../lib/zones.mjs";
 
 /**
@@ -33,10 +33,7 @@ import { askZones } from "../../../lib/zones.mjs";
  * @throws an answer — the first VR rule the write breaks, or a faulting read rethrown unchanged
  */
 export async function validate(mutation, current, by) {
-	const rows = await self.host.records.query("view"); // own partition; at most 64 live rows
-	const [defaultRow = null] = await self.host.records.query("view-default");
-	const publicRecursion = (await readSettingOf("publicRecursion")) === true;
-	const privateRanges = await readSettingOf("privateRanges"); // raw; the rules parse it as the compile does (§4.5)
+	const stored = await readStored((type) => self.host.records.query(type));
 	let references = null; // null = no answer from zones
 	let unanswered = false; // true = zones should have answered and did not: the removal is refused
 	if (mutation?.op === "delete" && current) {
@@ -53,7 +50,7 @@ export async function validate(mutation, current, by) {
 	try {
 		// The store's apply takes the verdict's `fields` — the normalized shape to write. A bare return is ignored
 		// and the caller's raw fields land instead (the r2 round's lost `order` default on create).
-		return { fields: validateViewWrite(mutation, current, by, { rows, defaultRow, publicRecursion, privateRanges, references, unanswered }) };
+		return { fields: validateViewWrite(mutation, current, by, { ...stored, references, unanswered }) };
 	} catch (err) {
 		throw toAnswer(err); // always throws
 	}
