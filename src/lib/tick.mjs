@@ -125,7 +125,7 @@ export function createTick({ query, apply, push, served, limit = ASK_MS, readSet
 		const cause = err?.message ?? String(err);
 		const at = new Date(now()).toISOString();
 		// `since` is the first failure in a row; `at` moves with every try.
-		writeStatus({ ...statusNow(), ...heard, lastFault: { message: `${message} — ${cause}`, since: statusNow().lastFault?.since ?? at, at, push } });
+		writeStatus({ ...statusNow(), ...heard, stuck: null, lastFault: { message: `${message} — ${cause}`, since: statusNow().lastFault?.since ?? at, at, push } });
 		log(`${message}: ${cause}`);
 	};
 
@@ -177,7 +177,7 @@ export function createTick({ query, apply, push, served, limit = ASK_MS, readSet
 			return out;
 		} finally {
 			startedAt = null;
-			writeStatus({ ...statusNow(), dirty, seedPending, pushPending, stuck: null, ...(finished ? { lastFault: null } : {}) });
+			writeStatus({ ...statusNow(), dirty, seedPending, pushPending, ...(finished ? { stuck: null, lastFault: null } : {}) });
 			if (!stopped && (ranDirty || !finished)) announceCheck(); // §8.2: after a dirty pass or a fault, never after an idle tick
 		}
 	}

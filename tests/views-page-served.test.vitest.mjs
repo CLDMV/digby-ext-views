@@ -19,7 +19,7 @@
 
 import { UUID } from "@cldmv/rummage/uuid";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { createViewsRig, names, notices, until } from "./helpers/views-rig.mjs";
+import { createViewsRig, names, notices, part, shown, until } from "./helpers/views-rig.mjs";
 
 const fault = { message: "the store gave up", since: new Date().toISOString(), push: false };
 let status = { id: "status", version: 1, served: 1, stuck: null, lastFault: null, push: null };
@@ -46,17 +46,23 @@ const said = () => {
 	const text = notices(rig.page).join(" ");
 	return [SERVING, NONE, UNKNOWN].filter((part) => text.includes(part));
 };
+const stuckShown = () => shown(part(rig.page, "views-notice-stuck-unknown"));
 
+const stuck = { since: new Date().toISOString() };
+
+// every row gives the whole of what it is about, so that each also runs by itself
 describe("the notices after a fault", () => {
 	it.each([
-		["a server with views", { served: 1, lastFault: fault }, [SERVING]],
-		["a server with none", { served: null }, [NONE]],
-		["no answer", { served: "unknown" }, [UNKNOWN]],
-		["a hung run and no answer", { stuck: { since: new Date().toISOString() } }, [UNKNOWN]],
-		["all well again", { served: 2, stuck: null, lastFault: null }, []]
-	])("%s", async (_what, next, expected) => {
+		["a server with views", { served: 1, stuck: null, lastFault: fault }, [SERVING], false],
+		["a server with none", { served: null, stuck: null, lastFault: fault }, [NONE], false],
+		["no answer", { served: "unknown", stuck: null, lastFault: fault }, [UNKNOWN], false],
+		["a hung run and no answer", { served: "unknown", stuck, lastFault: fault }, [UNKNOWN], true],
+		["all well again", { served: 2, stuck: null, lastFault: null }, [], false]
+	])("%s", async (_what, next, expected, hung) => {
 		await show(next);
-		await until(() => JSON.stringify(said()) === JSON.stringify(expected));
+		await until(() => JSON.stringify(said()) === JSON.stringify(expected) && stuckShown() === hung);
 		expect(said()).toEqual(expected);
+		expect(stuckShown()).toBe(hung);
+		if (hung) expect(notices(rig.page).join(" ")).not.toContain("couldn't load the latest views");
 	});
 });
