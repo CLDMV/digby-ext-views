@@ -63,6 +63,6 @@ describe("the notices after a fault", () => {
 		await until(() => JSON.stringify(said()) === JSON.stringify(expected) && stuckShown() === hung);
 		expect(said()).toEqual(expected);
 		expect(stuckShown()).toBe(hung);
-		if (hung) expect(notices(rig.page).join(" ")).not.toContain("couldn't load the latest views");
+		if (hung) expect(notices(rig.page).join(" ")).not.toContain("The latest views weren't taken over");
 	});
 });

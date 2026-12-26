@@ -71,8 +71,10 @@ export function createTick({ query, apply, push, served, limit = ASK_MS, readSet
 	/** When its pass began, null once the pass has ended. It stays out of the status, which is announced on every change;
 	 * only `stuck` goes in. */
 	let startedAt = null;
-	/** How many pushes the server has taken: an answer older than the last one says nothing any more. */
-	let pushes = 0;
+	/** Questions to the server and pushes it has taken, in one count, and the newest of them that `served` comes from: what
+	 * is older says nothing any more. */
+	let asked = 0;
+	let known = 0;
 	/** The `compile` leaf's waiters: { want, resolve, reject } — resolved by the first pass that starts after their call. */
 	const waiters = [];
 	/** Set by `stop()` (deactivate): a run in flight neither seeds, swaps nor pushes past the check. */
@@ -117,8 +119,12 @@ export function createTick({ query, apply, push, served, limit = ASK_MS, readSet
 	/** Hands `write` what the server says, to write with the report it belongs to. */
 	const withServed = (write) => {
 		if (!served) return write({});
-		const before = pushes;
-		return ask().then((views) => write(pushes === before ? { served: views } : {}));
+		const mine = ++asked;
+		return ask().then((views) => {
+			if (mine < known) return write({});
+			known = mine;
+			return write({ served: views });
+		});
 	};
 
 	const recordFault = (message, err, push, heard) => {
@@ -166,7 +172,7 @@ export function createTick({ query, apply, push, served, limit = ASK_MS, readSet
 				try {
 					const answer = await push("views", out.snapshot);
 					pushPending = false;
-					pushes += 1;
+					known = ++asked;
 					writeStatus({ ...statusNow(), served: answer.version, push: { ok: true, version: answer.version, at: new Date(now()).toISOString() } });
 				} catch (err) {
 					writeStatus({ ...statusNow(), push: { ok: false, code: err?.code ?? "PUSH_FAILED", at: new Date(now()).toISOString() } });

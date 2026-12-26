@@ -41,7 +41,7 @@ function gate() {
 function rig({ limit } = {}) {
 	clearState();
 	const tables = { view: [row("v-public", "public", { order: 100 })], "view-default": [{ id: "d-1", rowVersion: 1, key: "default", view: "public" }] };
-	const control = { clock: T, failRead: false, readGate: null, askGate: null, asked: gate(), questions: 0, serves: () => ({ views: null }) };
+	const control = { clock: T, failRead: false, failPush: false, readGate: null, askGate: null, asked: gate(), questions: 0, serves: () => ({ views: null }) };
 	const tick = createTick({
 		query: async (type) => {
 			await control.readGate?.wait;
@@ -51,7 +51,10 @@ function rig({ limit } = {}) {
 		apply: async () => {
 			throw new Error("no seed");
 		},
-		push: async (_kind, pushed) => ({ ok: true, version: pushed.version }),
+		push: async (_kind, pushed) => {
+			if (control.failPush) throw new Error("the server refused the views");
+			return { ok: true, version: pushed.version };
+		},
 		served: async () => {
 			control.questions += 1;
 			control.asked.open();
@@ -214,6 +217,37 @@ describe("asking the server (CLDMV/digby#159)", () => {
 		control.askGate.open();
 		await watched;
 		expect(statusNow().served).toBe(pushed);
+	});
+
+	it("an answer older than a newer one is dropped", async () => {
+		const { tick, control, change } = rig();
+		control.failRead = true;
+		await change();
+		const slow = gate();
+		control.askGate = slow;
+		control.asked = gate();
+		const watched = tick.watch();
+		await control.asked.wait;
+		control.askGate = null;
+		control.serves = () => ({ views: 3 });
+		control.clock += BACKOFF_MS;
+		await change();
+		expect(statusNow().served).toBe(3);
+		control.serves = () => undefined;
+		slow.open();
+		await watched;
+		expect(statusNow().served).toBe(3);
+	});
+
+	it("a first push the server refuses: the strong reason, in words that hold for it", async () => {
+		const { control, change } = rig();
+		control.failPush = true;
+		await change();
+		expect(statusNow().lastFault.push).toBe(true);
+		expect(found()).toEqual([{ reason: "start", weight: "outage" }]);
+		const { views } = await loadJsonv(new URL("../../i18n/en-us.jsonv", import.meta.url));
+		// they were loaded; the server didn't take them
+		for (const text of [views.noneNotice, views.unknownNotice, ...["page", "message"].flatMap((kind) => [views.finding.push[kind].start, views.finding.push[kind].unknown])]) expect(text).toContain("weren't taken over");
 	});
 
 	it("every reason has its texts, and no message has a placeholder", async () => {

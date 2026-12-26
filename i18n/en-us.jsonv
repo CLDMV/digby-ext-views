@@ -21,8 +21,8 @@
 		noViews: "No views yet — add the first one.",
 		lastFaultNotice: "The classifier was not rebuilt: the previous one is still serving.",
 		pushNotice: "The server has not received the latest views yet.",
-		noneNotice: "Digby couldn't load the views and doesn't answer any names. It tries again by itself.",
-		unknownNotice: "Digby couldn't load the latest views, and can't tell whether it still answers with the ones before.",
+		noneNotice: "The views weren't taken over, so Digby doesn't answer any names. It tries again by itself.",
+		unknownNotice: "The latest views weren't taken over, and Digby can't tell whether it still answers with the ones before. It tries again by itself. If this stays, restart Digby.",
 		stuckUnknownNotice: "Changes to the views aren't taken over at the moment, and Digby can't tell whether it still answers with the last ones. If this stays, restart Views or Digby.",
 		stuckNotice: "Changes to the views aren't taken over at the moment. Digby goes on answering with the last ones. If this stays, restart Views or Digby.",
 		stuckStartNotice: "Digby is still loading the views and doesn't answer any names yet. If this stays, restart Views or Digby.",
@@ -60,20 +60,20 @@
 				page: {
 					stuck: "Changes to who sees what aren't taken over at the moment: Digby is still busy with an earlier one. It goes on answering with the last ones.",
 					"stuck-start": "Digby is still busy loading the rules about who sees what, so it doesn't answer any names yet.",
-					start: "Digby couldn't load the rules about who sees what, so it doesn't answer any names. {error}",
+					start: "The rules about who sees what weren't taken over, so Digby doesn't answer any names. {error}",
 					compile: "The last change to who sees what couldn't be read or built. The state before it still applies. {error}",
 					push: "The DNS server didn't take the last change to who sees what. The state before it still applies. {error}",
 					"stuck-unknown": "Changes to who sees what aren't taken over at the moment: Digby is still busy with an earlier one. It can't tell whether it still answers with the last ones.",
-					unknown: "Digby couldn't load the latest rules about who sees what, and can't tell whether it still answers with the ones before. {error}"
+					unknown: "The latest rules about who sees what weren't taken over, and Digby can't tell whether it still answers with the ones before. {error}"
 				},
 				message: {
 					stuck: "Changes to who sees what aren't taken over at the moment. Digby goes on answering with the last ones.",
 					"stuck-start": "Digby is still loading the rules about who sees what. It doesn't answer any names yet.",
-					start: "Digby couldn't load the rules about who sees what. It doesn't answer any names.",
+					start: "The rules about who sees what weren't taken over. Digby doesn't answer any names.",
 					compile: "The last change to who sees what wasn't taken over. The state before it still applies.",
 					push: "The last change to who sees what wasn't taken over. The state before it still applies.",
 					"stuck-unknown": "Changes to who sees what aren't taken over at the moment. Digby can't tell whether it still answers with the last ones.",
-					unknown: "Digby couldn't load the latest rules about who sees what, and can't tell whether it still answers with the ones before."
+					unknown: "The latest rules about who sees what weren't taken over, and Digby can't tell whether it still answers with the ones before."
 				},
 				steps: {
 					stuck: "If this doesn't go away by itself, restart Views or Digby.",
