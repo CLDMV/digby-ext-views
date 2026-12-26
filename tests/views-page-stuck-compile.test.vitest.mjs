@@ -30,6 +30,7 @@ const announce = async () => {
 };
 const notices = () => ["views-notice-stuck", "views-notice-stuckStart"].map((id) => shown(part(rig.page, id)));
 const pushNotice = () => shownNotices(rig.page).join(" ").includes("The server has not received the latest views yet.");
+const faultNotice = () => shownNotices(rig.page).join(" ").includes("The classifier was not rebuilt");
 
 describe("the page while a run is stuck", () => {
 	it("shows the failed push before", async () => {
@@ -39,11 +40,12 @@ describe("the page while a run is stuck", () => {
 	});
 
 	it("shows the stuck notice instead", async () => {
-		status = { ...status, stuck: { since: new Date().toISOString() } };
+		status = { ...status, stuck: { since: new Date().toISOString() }, lastFault: { message: "the store gave up" } };
 		await announce();
 		await until(() => notices()[0]);
 		expect(notices()).toEqual([true, false]);
 		expect(pushNotice()).toBe(false);
+		expect(faultNotice(), "the earlier fault is not shown beside it").toBe(false);
 	});
 
 	it("shows the other text while the server has no views", async () => {
@@ -58,6 +60,8 @@ describe("the page while a run is stuck", () => {
 		await announce();
 		await until(() => !notices()[1]);
 		expect(notices()).toEqual([false, false]);
+		await until(faultNotice);
+		expect(faultNotice()).toBe(true);
 	});
 });
 
