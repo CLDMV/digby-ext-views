@@ -66,23 +66,15 @@ export function draftFromRow(row) {
  */
 export function changedFields(draft, row, { current = row, rows = [current] } = {}) {
 	const unusable = (field) => fieldFault(field, current?.[field]) !== null;
+	const shown = draftFromRow(row); // touched means: other than what the editor showed
+	const differs = (key) => JSON.stringify(shown[key]) !== JSON.stringify(draft[key]);
 	const fields = {};
-	if ((row?.name ?? "") !== draft.name) fields.name = draft.name;
-	const description = draft.description === "" ? null : draft.description;
-	if (unusable("description") || (row?.description ?? null) !== description) fields.description = description;
-	const match = { networks: [], ...(row?.match ?? {}) };
-	const sources = [...draft.sources];
-	const listeners = [...draft.listeners];
-	const networks = [...(row?.match?.networks ?? [])];
-	// The networks are compared like the rest (the r2 review's nit: the old `.every` could never see a change —
-	// the page never edits them, so the only honest test is equality with the stored list).
-	if (unusable("match")) {
-		fields.match = { networks: [], sources, listeners }; // the editor shows no networks
-	} else if (JSON.stringify(match.sources ?? []) !== JSON.stringify(sources) || JSON.stringify(match.listeners ?? []) !== JSON.stringify(listeners) || JSON.stringify(match.networks ?? []) !== JSON.stringify(networks)) {
-		fields.match = { networks, sources, listeners };
-	}
-	if (unusable("recursion") || (row?.recursion === true) !== draft.recursion) fields.recursion = draft.recursion;
-	if (unusable("internal") || (row?.internal === true) !== draft.internal) fields.internal = draft.internal;
+	if (differs("name")) fields.name = draft.name;
+	if (unusable("description") || differs("description")) fields.description = draft.description === "" ? null : draft.description;
+	// The match is written whole. The editor shows no networks, and a view has none yet.
+	if (unusable("match") || differs("sources") || differs("listeners")) fields.match = { networks: [], sources: [...draft.sources], listeners: [...draft.listeners] };
+	if (unusable("recursion") || differs("recursion")) fields.recursion = draft.recursion;
+	if (unusable("internal") || differs("internal")) fields.internal = draft.internal;
 	if (unusable("order")) fields.order = nextOrder(rows);
 	if (unusable("transfers")) fields.transfers = false;
 	if (unusable("blocking")) fields.blocking = null;

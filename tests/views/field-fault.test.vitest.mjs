@@ -140,6 +140,24 @@ describe("what the editor sends", () => {
 		expect(changedFields(draftFromRow(row()), row(), { rows: [row()] })).toEqual({});
 	});
 
+	it.each([
+		["a description", { description: "a\u0007b" }, { description: "moved" }],
+		["sources", { match: match({ sources: "x" }) }, { match: match() }]
+	])("is nothing for %s repaired by another since it opened", (_title, damaged, repaired) => {
+		const opened = row(damaged);
+		const current = row(repaired);
+		expect(changedFields(draftFromRow(opened), opened, { current, rows: [current] })).toEqual({});
+	});
+
+	it("is a match without networks, whatever the stored ones are", () => {
+		const stored = row({ match: match({ networks: 5 }) });
+		expect(changedFields(draftFromRow(stored), stored)).toEqual({ match: match() });
+	});
+
+	it("never ends a description with half a pair", () => {
+		expect(limits.shownDescription(`${"x".repeat(499)}\u{1f600}`)).toBe("x".repeat(499));
+	});
+
 	it("is what the editor shows for a value damaged since it opened", () => {
 		const opened = row({ recursion: true });
 		const current = row({ recursion: "yes" });

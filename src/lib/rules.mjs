@@ -140,7 +140,7 @@ export function validateViewWrite(mutation, current, by, deps) {
 		const shape = given === undefined ? null : matchObjectFault(given);
 		if (shape) throw shape;
 		fields.match = { ...(current?.match ?? {}), ...(fields.match ?? {}) };
-	} else if (fields.match === undefined || (fields.match !== null && typeof fields.match === "object" && !Array.isArray(fields.match))) {
+	} else if (fields.match === undefined || matchObjectFault(fields.match) === null) {
 		fields.match = { sources: [], listeners: [], networks: [], ...(fields.match ?? {}) };
 	} // a non-object match is left as it is: VR-7 refuses it below
 	if (op === "create") {

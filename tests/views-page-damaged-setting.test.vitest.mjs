@@ -22,7 +22,8 @@ const CASES = [
 	["moving", { transfers: true }, { transfers: false }],
 	["blocked", { blocking: "ads" }, { blocking: null }],
 	["described", { description: "a\u0007b" }, { description: "ab" }],
-	["both", { recursion: "yes", transfers: true }, { recursion: false, transfers: false }]
+	["both", { recursion: "yes", transfers: true }, { recursion: false, transfers: false }],
+	["meshed", { match: { sources: ["10.0.50.9/32"], listeners: [], networks: 5 } }, { match: { sources: ["10.0.50.9/32"], listeners: [], networks: [] } }]
 ];
 const ids = new Map();
 const address = (name) => `10.0.50.${[...ids.keys()].indexOf(name) + 1}`;
@@ -36,7 +37,7 @@ const damage = (t, id, fields) => {
 beforeAll(async () => {
 	rig = await createViewsRig({
 		before: async ({ t, apply }) => {
-			for (const name of [...CASES.map(([n]) => n), "healthy", "later", "unlisted", "doubled"]) {
+			for (const name of [...CASES.map(([n]) => n), "healthy", "later", "unlisted", "doubled", "misnamed"]) {
 				const id = UUID.TB().toString();
 				ids.set(name, id);
 				const answer = await apply({ recordType: "view", op: "create", id, fields: { name, order: ids.size * 10 + 100, match: { sources: [`${address(name)}/32`], listeners: [], networks: [] }, recursion: false, internal: false, description: null } });
@@ -44,6 +45,7 @@ beforeAll(async () => {
 			}
 			for (const [name, fields] of CASES) damage(t, ids.get(name), fields);
 			damage(t, ids.get("unlisted"), { match: { sources: "x", listeners: 5, networks: [] } });
+			damage(t, ids.get("misnamed"), { name: "Misnamed", recursion: "yes" });
 			damage(t, ids.get("doubled"), { match: { sources: [`${address("doubled")}/32`, address("doubled")], listeners: [], networks: [] } });
 		}
 	});
@@ -106,6 +108,13 @@ describe("saving a view with a setting that can't be used", () => {
 		await until(() => shown().includes(CHANGE));
 		expect(shown()).toContain(CHANGE);
 		expect(shown()).not.toContain(REPAIR);
+		sheet.close?.("api");
+	});
+
+	it("says nothing of saving where the name can't be used", async () => {
+		const sheet = await open("Misnamed");
+		expect(shown()).not.toContain(REPAIR);
+		expect(shown()).not.toContain(CHANGE);
 		sheet.close?.("api");
 	});
 

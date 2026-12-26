@@ -124,6 +124,9 @@ export function numberedViews(rows) {
 /** Every control character except tab (the r1 round's M3): U+0000–U+0008, U+000A–U+001F, U+007F–U+009F. */
 export const CONTROL_CHARS = /[\u0000-\u0008\u000a-\u001f\u007f-\u009f]/;
 
+/** The first `length` UTF-16 units of a text, without a first half of a surrogate pair left at the end. */
+const cutText = (text, length) => text.slice(0, length).replace(/[\ud800-\udbff]$/, "");
+
 /**
  * Stored text as a message repeats it. A damaged row's text can be anything: no control character, the tab included, no
  * character nobody sees (zero-width ones, and those that turn the direction of the text around them), and no longer than
@@ -136,8 +139,7 @@ export function shownText(value, limit) {
 	if (typeof value !== "string") return "";
 	const text = value.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Cs}\p{Default_Ignorable_Code_Point}]/gu, "").trim();
 	if (text.length <= limit) return text;
-	// a first half of a surrogate pair left at the end goes too
-	return `${text.slice(0, limit - 1).replace(/[\ud800-\udbff]$/, "")}…`;
+	return `${cutText(text, limit - 1)}…`;
 }
 
 /**
@@ -289,7 +291,17 @@ export function settingsFault(values, { partial = false } = {}) {
  */
 export function shownDescription(value) {
 	if (typeof value !== "string") return "";
-	return fieldFault("description", value) ? value.replace(new RegExp(CONTROL_CHARS, "g"), "").slice(0, DESCRIPTION_LIMIT) : value;
+	return fieldFault("description", value) ? cutText(value.replace(new RegExp(CONTROL_CHARS, "g"), ""), DESCRIPTION_LIMIT) : value;
+}
+
+/**
+ * Why a stored view's name can't be used. No save puts that right: a view's name cannot change.
+ * @param {unknown} name
+ * @returns {ViewError|null}
+ */
+export function nameFault(name) {
+	if (!isViewName(name)) return refused("name", "BAD_NAME", `a stored view's name is a name per the grammar — got ${JSON.stringify(name)}`);
+	return name === RESERVED_VIEW_NAME ? refused("name", "RESERVED_NAME", `"all" is reserved — it is zones' all-variants key`) : null;
 }
 
 /**
@@ -301,12 +313,8 @@ export function shownDescription(value) {
  * @throws {ViewError} the first shape rule the row breaks (with the code the warning names)
  */
 export function normalizeStored(row) {
-	if (!row || typeof row !== "object" || !isViewName(row.name)) {
-		throw new ViewError("BAD_NAME", `a stored view's name is a name per the grammar — got ${JSON.stringify(row?.name)}`, { field: "name" });
-	}
-	if (row.name === RESERVED_VIEW_NAME) {
-		throw new ViewError("RESERVED_NAME", `"all" is reserved — it is zones' all-variants key`, { field: "name" });
-	}
+	const named = nameFault(row?.name);
+	if (named) throw named;
 	const { fault, sources } = settingsFault(row);
 	if (fault) throw fault;
 	const { match } = row;

@@ -36,7 +36,7 @@
 
 import { orderedRows, reorderWrites, draftFromRow, changedFields, defaultWrite, noticeState, badgeCodes, warnCount, splitWarnings, listenerOptions, testerFields, editorWarnings } from "./page.mjs";
 import { validateDraft, liveWarnings } from "./warnings.mjs";
-import { isAnySources, listOf, numberedViews, settingsFault } from "../../lib/limits.mjs";
+import { isAnySources, listOf, nameFault, numberedViews, settingsFault } from "../../lib/limits.mjs";
 import { isNameTaken } from "../../lib/names.mjs";
 
 /** How long a keystroke waits before the live warnings rebuild (§16). */
@@ -593,7 +593,7 @@ export function render(host, ctx, mount) {
 			const live = editorWarnings(liveWarnings({ draft: refs.draft, rows, defaultRow, publicRecursion, privateRanges, existing: refs.existing, checked: checkWarnings }), refs.draft.name);
 			const current = refs.existing ? storedRow(refs) : null;
 			// whether a save as the editor stands leaves a row that can be used
-			const repair = current && settingsFault(current).fault ? [t(settingsFault({ ...current, ...fieldsToSave(refs) }).fault ? "damagedChange" : "damagedRepair")] : [];
+			const repair = current && !nameFault(current.name) && settingsFault(current).fault ? [t(settingsFault({ ...current, ...fieldsToSave(refs) }).fault ? "damagedChange" : "damagedRepair")] : [];
 			const lines = [...repair, ...messages, ...live.map((w) => t(`warning.${w.code}${w.reason ? `.${w.reason}` : ""}`, { view: w.view ?? refs.draft.name, ...w }))];
 			const text = lines.join(" ");
 			if (text !== warned) warnNotice.setText((warned = text));
