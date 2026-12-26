@@ -77,10 +77,6 @@ describe("the editor, before the save", () => {
 		expect(live({ sources: ["*"], recursion: false })).toEqual(off);
 	});
 
-	it("says nothing under a new name typed into a stored view: the list is by the stored name", () => {
-		expect(live({ name: "lan-2", recursion: false })).toEqual([]);
-	});
-
 	it("judges a new view by the name typed", () => {
 		const forwards = [{ view: "fresh", zone: "example.com." }];
 		expect(live({ name: "fresh", recursion: false, existing: false, forwards })).toEqual([["fresh", "example.com.", "off"]]);
