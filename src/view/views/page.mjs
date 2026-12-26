@@ -188,6 +188,18 @@ export function testerFields(answer) {
 	];
 }
 
+/** The warnings shown above the list in the page's own words and not the server's (CLDMV/digby#158). */
+const PAGE_WORDED = new Set(["BAD_PRIVATE_RANGE", "NO_PRIVATE_RANGES"]);
+
+/**
+ * The page's text for such a warning, or null where the server's message is shown.
+ * @param {{ code: string, reason?: string, index?: number }} warning
+ * @returns {{ key: string, values: { entry: number } }|null} `entry` is the range's place in the list, from 1
+ */
+export function looseWords(warning) {
+	return PAGE_WORDED.has(warning.code) ? { key: `warning.${warning.code}.${warning.reason}`, values: { entry: (warning.index ?? 0) + 1 } } : null;
+}
+
 /** The EDITOR's warnings (§15.2, the r2 review's should-fix): only the editor codes ABOUT THE DRAFT — every code a row
  * can count (CLDMV/digby#145). The store-level
  * reports (NO_DEFAULT, NO_PRIVATE_RANGES, BAD_PRIVATE_RANGE, the budgets) and every other view's warnings stay on the

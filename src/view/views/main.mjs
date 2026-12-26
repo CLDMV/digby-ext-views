@@ -34,7 +34,7 @@
  * paths — never `rules.mjs` (§2.5).
  */
 
-import { orderedRows, reorderWrites, moveBlocker, draftFromRow, changedFields, defaultWrite, noticeState, rowShown, rowKey, splitWarnings, listenerOptions, testerFields, editorWarnings } from "./page.mjs";
+import { orderedRows, reorderWrites, moveBlocker, draftFromRow, changedFields, defaultWrite, noticeState, rowShown, rowKey, splitWarnings, looseWords, listenerOptions, testerFields, editorWarnings } from "./page.mjs";
 import { validateDraft, liveWarnings } from "./warnings.mjs";
 import { isAnySources, listOf, nameFault, numberedViews, settingsFault } from "../../lib/limits.mjs";
 import { isNameTaken } from "../../lib/names.mjs";
@@ -266,7 +266,9 @@ export function render(host, ctx, mount) {
 		const seen = new Map();
 		const wanted = new Map();
 		for (const warning of rowsSettled ? loose : loose.filter((w) => typeof w.view !== "string")) {
-			const text = typeof warning.view === "string" ? t("looseWarningOfView", { view: warning.view, message: warning.message }) : warning.message;
+			const own = looseWords(warning);
+			const message = own ? t(own.key, own.values) : warning.message;
+			const text = typeof warning.view === "string" ? t("looseWarningOfView", { view: warning.view, message }) : message;
 			const count = (seen.get(text) ?? 0) + 1;
 			seen.set(text, count);
 			wanted.set(`${count}:${text}`, text);

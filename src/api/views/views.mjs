@@ -76,8 +76,11 @@ export function activate(context) {
 	// THE SETTINGS READER (§3.3): the passes read `privateRanges` and `publicRecursion` through
 	// `context.storage.settings.get` captured HERE — the jobs run with no verified caller, where
 	// `self.host.settings.get` would throw. One reader serves every path (§6.2).
-	const settingsGet = context.storage.settings.get;
-	setSettingsReader((name) => settingsGet(name));
+	// The host answers null for a setting that is neither stored nor pinned by the app, and leaves the declared
+	// default to its owner: it is applied here, once, for every reader.
+	const stored = context.storage.settings.get;
+	const settingsGet = async (name) => (await stored(name)) ?? _settingsSchema[name]?.default ?? null;
+	setSettingsReader(settingsGet);
 	// THE STATE ANNOUNCER (§8.2): the tick announces view-status when the written status differs and view-check
 	// after a dirty pass or a fault, content-free. `self` is in-call-only — captured HERE, bound, and handed to the tick.
 	const stateChanged = self.host.state.changed;
@@ -90,7 +93,7 @@ export function activate(context) {
 		query: (type) => recordsQuery(type),
 		apply: (mutation) => recordsApply(mutation),
 		push,
-		readSetting: (name) => settingsGet(name),
+		readSetting: settingsGet,
 		announceStatus,
 		announceCheck
 	});
