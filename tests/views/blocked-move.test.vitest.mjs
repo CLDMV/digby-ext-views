@@ -15,7 +15,7 @@ import { moveBlocker, reorderWrites } from "../../src/view/views/page.mjs";
 const row = (name, order, over = {}) => ({ id: `v-${name}`, rowVersion: 1, name, order, match: { sources: [], listeners: [], networks: [] }, recursion: false, internal: false, transfers: false, blocking: null, description: null, ...over });
 const BROKEN = { match: { sources: "10.0.10.0/24", listeners: [], networks: [] } };
 const rows = [row("alpha", 10), row("bravo", 20, BROKEN), row("carol", 30), row("delta", 40)];
-const blocked = (listed, name, to) => moveBlocker(listed, reorderWrites(listed, `v-${name}`, to));
+const blocked = (listed, name, to) => moveBlocker(listed, reorderWrites(listed, `v-${name}`, to))?.view ?? null;
 
 describe("what a write of a view's place is refused for", () => {
 	it.each([
@@ -56,7 +56,8 @@ describe("a move", () => {
 
 	it("that renumbers the list is stopped by a damaged view it does not pass", () => {
 		const unusable = [row("alpha", 10), row("bravo", 20, BROKEN), row("carol", "x"), row("delta", 40)];
-		expect(blocked(unusable, "delta", 2)).toContain('view "bravo"');
+		// carol, without a number, lists first: alpha up writes carol and bravo, and passes carol alone
+		expect(blocked(unusable, "alpha", 0)).toContain('view "bravo"');
 	});
 
 	it("names a view without a usable name by its place", () => {

@@ -36,7 +36,7 @@
 
 import { orderedRows, reorderWrites, moveBlocker, draftFromRow, changedFields, defaultWrite, noticeState, rowShown, rowKey, splitWarnings, listenerOptions, testerFields, editorWarnings } from "./page.mjs";
 import { validateDraft, liveWarnings } from "./warnings.mjs";
-import { isAnySources, listOf, nameFault, numberedViews, settingsFault } from "../../lib/limits.mjs";
+import { isAnySources, listOf, nameFault, numberedViews, orderWriteFault, settingsFault } from "../../lib/limits.mjs";
 import { isNameTaken } from "../../lib/names.mjs";
 
 /** How long a keystroke waits before the live warnings rebuild (§16). */
@@ -114,6 +114,8 @@ export function render(host, ctx, mount) {
 		paintDefault(); // a view added later reaches the picker (the r2 review's Q5)
 		paintTester(); // and the tester's listener set may have changed with it
 		editorRefs?.recheck(); // an open editor says whether its row can be used
+		// The named view has been repaired or deleted.
+		if (stoppedBy && !rows.some((row) => row.id === stoppedBy && orderWriteFault(row))) settle("move");
 	};
 	const applyDefault = (next) => {
 		defaultRow = Array.isArray(next) ? next[0] ?? null : null;
@@ -380,6 +382,8 @@ export function render(host, ctx, mount) {
 			itemLabel: (row) => row.name,
 			emptyText: t("noViews"),
 			onMove: ({ key, to }) => moveRow(key, to.index),
+			// A keyboard step that is refused must not be announced as a move.
+			onStep: (key, delta) => blockedMove(key, orderedRows(rows).findIndex((row) => row.id === key) + delta),
 			render: (row) => {
 				// The row body: the CACHED content Node (the same element object re-parented — the redraw guard
 				// counts a re-parent as a move, never a redraw) wrapped in a recordHost (a refused move renders
@@ -411,14 +415,23 @@ export function render(host, ctx, mount) {
 	// (a press reads its target from the DOM), and never a half-moved one. The plan finds the from-row BY KEY
 	// (reorderWrites); the primitive reads the row's live place from the DOM at event time (rummage#1236), so
 	// `to.index` is the true target and the primitive announces the move.
+	// Says why a move is not made, when one is not; nothing is sent then, so the list keeps its order.
+	let stoppedBy = null; // the id of the view the notice names
+	const blockedMove = (key, toIndex) => {
+		const blocker = moveBlocker(rows, reorderWrites(rows, key, toIndex));
+		if (blocker === null) return false;
+		stoppedBy = blocker.id;
+		raise("move", t("moveBlocked", { view: blocker.view }));
+		return true;
+	};
 	const moveRow = (key, toIndex) => {
-		const writes = reorderWrites(rows, key, toIndex);
-		// Nothing is sent, so the list keeps its order.
-		const blocker = moveBlocker(rows, writes);
-		if (blocker !== null) return raise("write", t("moveBlocked", { view: blocker }));
-		const items = writes.map((write) => ({ op: "update", id: write.id, fields: { order: write.order } }));
+		if (blockedMove(key, toIndex)) return;
+		const items = reorderWrites(rows, key, toIndex).map((write) => ({ op: "update", id: write.id, fields: { order: write.order } }));
 		// catch-exempt: the move writes' LOCAL rejection (§9.3 kind 5) — a page notice keyed by the code; the state stands; a server refusal never reaches a facade write (the row's record banner shows it).
-		return ctx.data.write("view", { scopeId: "", op: "batch", items }).then(() => settle("write"), (err) => pageNotice(err));
+		return ctx.data.write("view", { scopeId: "", op: "batch", items }).then(() => {
+			settle("write");
+			settle("move");
+		}, (err) => pageNotice(err));
 	};
 
 	// ---- the default picker: one select, updated with setOptions and setValue; the singleton's record banner is
