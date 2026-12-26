@@ -168,7 +168,7 @@ describe("a run that does not end", () => {
 	it("is an outage while the server has no views at all", async () => {
 		const { hang, after } = rig();
 		await hang();
-		expect(after(61_000)).toEqual([stuck(T, "stuckStart", "outage")]);
+		expect(after(61_000)).toEqual([stuck(T, "stuck-start", "outage")]);
 	});
 
 	it("in the push is reported too", async () => {
@@ -193,17 +193,27 @@ describe("a run that does not end", () => {
 	});
 });
 
+describe("what health takes", () => {
+	it("every reason has the form health reads, or it drops the finding", async () => {
+		const { views } = await loadJsonv(new URL("../../i18n/en-us.jsonv", import.meta.url));
+		const reasons = Object.values(views.finding).flatMap((texts) => Object.keys(texts.page));
+		expect(reasons).toEqual(expect.arrayContaining(["stuck", "stuck-start", "start", "damaged"]));
+		// the form of digby-ext-health's src/lib/entry.mjs
+		for (const reason of reasons) expect(reason).toMatch(/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/);
+	});
+});
+
 describe("what the page shows", () => {
 	it("asks the same function", () => {
 		expect(noticeState({ stuck: { since: "x" }, served: 3 }).stuck).toBe("stuck");
-		expect(noticeState({ stuck: { since: "x" }, served: null }).stuck).toBe("stuckStart");
+		expect(noticeState({ stuck: { since: "x" }, served: null }).stuck).toBe("stuck-start");
 		expect(noticeState({ stuck: null, served: null }).stuck).toBeUndefined();
 		expect(noticeState(null).stuck).toBeUndefined();
 	});
 
 	it("has its texts, for health and for the page, none with a placeholder", async () => {
 		const { views } = await loadJsonv(new URL("../../i18n/en-us.jsonv", import.meta.url));
-		const texts = ["page", "message", "steps"].flatMap((kind) => [views.finding.push[kind].stuck, views.finding.push[kind].stuckStart]);
+		const texts = ["page", "message", "steps"].flatMap((kind) => [views.finding.push[kind].stuck, views.finding.push[kind]["stuck-start"]]);
 		for (const text of [...texts, views.stuckNotice, views.stuckStartNotice]) {
 			expect(text).toEqual(expect.stringMatching(/\S/));
 			expect(text).not.toContain("{");
