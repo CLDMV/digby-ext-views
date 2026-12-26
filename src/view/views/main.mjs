@@ -34,7 +34,7 @@
  * paths — never `rules.mjs` (§2.5).
  */
 
-import { orderedRows, reorderWrites, draftFromRow, changedFields, defaultWrite, noticeState, badgeCodes, warnCount, splitWarnings, listenerOptions, testerFields, editorWarnings } from "./page.mjs";
+import { orderedRows, reorderWrites, draftFromRow, changedFields, defaultWrite, noticeState, rowShown, rowKey, splitWarnings, listenerOptions, testerFields, editorWarnings } from "./page.mjs";
 import { validateDraft, liveWarnings } from "./warnings.mjs";
 import { isAnySources, listOf, nameFault, numberedViews, settingsFault } from "../../lib/limits.mjs";
 import { isNameTaken } from "../../lib/names.mjs";
@@ -276,32 +276,38 @@ export function render(host, ctx, mount) {
 		}
 	};
 
-	// ---- the ordered list: row content cached by id:rowVersion + warnings (patches, never redraws) ----
+	// ---- the ordered list: row content cached by what it draws (patches, never redraws) ----
 	const rowNodes = new Map();
-	const rowKeyOf = (row) => `${row.id}:${row.rowVersion}:${warnCount(row, checkWarnings)}:${badgeCodes(row, defaultRow, checkWarnings).join(",")}`;
+	let drawn = new WeakMap(); // a row → what it draws and its key, worked out once a paint
+	const drawnOf = (row) => {
+		let of = drawn.get(row);
+		if (of) return of;
+		const shown = rowShown(row, defaultRow, checkWarnings);
+		drawn.set(row, (of = { shown, key: rowKey(row, shown) }));
+		return of;
+	};
 
 	const rowContent = (row) => {
-		const key = rowKeyOf(row);
+		const { shown, key } = drawnOf(row);
 		let node = rowNodes.get(key);
 		if (node) return node;
 		node = document.createElement("div");
 		node.className = "views-row__content";
 		// §16's row: the name leads, then the badges, then the source/listener chips. The name is a BOUND label
 		// (ui.label, kind "view", ref the row's id) — a rename on another device re-draws it in place.
-		node.appendChild(ui.label({ kind: "view", ref: row.id, value: row.name, className: "views-row__name" }));
-		for (const code of badgeCodes(row, defaultRow, checkWarnings)) {
+		node.appendChild(ui.label({ kind: "view", ref: row.id, value: shown.name, className: "views-row__name" }));
+		for (const code of shown.badges) {
 			node.appendChild(ui.badge({ textKey: `views.badge.${code}`, variant: code === "default" ? "info" : code === "recursion-suppressed" ? "warn" : "neutral" }));
 		}
 		node.appendChild(ui.chipGroup({
 			compact: true,
 			items: [
-				...listOf(row.match?.sources).map((s) => ({ id: `s:${s}`, label: s })),
+				...shown.sources.map((s) => ({ id: `s:${s}`, label: s })),
 				// §16: an i18n-labelled chip per listener — the label is the key's text, the value the listener.
-				...listOf(row.match?.listeners).map((l) => ({ id: `l:${l}`, label: t("listenerChip", { listener: l }) }))
+				...shown.listeners.map((l) => ({ id: `l:${l}`, label: t("listenerChip", { listener: l }) }))
 			]
 		}));
-		const count = warnCount(row, checkWarnings);
-		if (count > 0) node.appendChild(ui.badge({ text: String(count), variant: "warn", tooltipKey: "views.warnCountTooltip" }));
+		if (shown.warnings > 0) node.appendChild(ui.badge({ text: String(shown.warnings), variant: "warn", tooltipKey: "views.warnCountTooltip" }));
 		rowNodes.set(key, node);
 		nodeRowId.set(node, row.id);
 		return node;
@@ -312,12 +318,13 @@ export function render(host, ctx, mount) {
 	const nodeRowId = new Map(); // a content node → the row id it was built for (the in-place patch's li lookup)
 	const paintList = () => {
 		if (!root.isConnected) return;
+		drawn = new WeakMap(); // the default and the check's warnings may have changed
 		const ordered = orderedRows(rows);
 		const idSeq = ordered.map((row) => row.id);
 		// The cache keeps only the nodes the list shows NOW: a row's older versions and a gone row's nodes go once the
 		// paint has used them (the patch below still needs the old node to find its li).
 		const dropStale = () => {
-			const live = new Set(ordered.map(rowKeyOf));
+			const live = new Set(ordered.map((row) => drawnOf(row).key));
 			for (const key of [...rowNodes.keys()]) {
 				if (live.has(key)) continue;
 				const stale = rowNodes.get(key);

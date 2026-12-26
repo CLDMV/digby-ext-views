@@ -126,6 +126,28 @@ export function warnCount(row, warnings) {
 	return warningsOf(row?.name, warnings).length;
 }
 
+/**
+ * What a listed row draws (CLDMV/digby#149). The row is drawn from this, and drawn again when this differs, so an
+ * edit the server has not answered shows at once.
+ * @param {object} row
+ * @param {object|null} defaultRow
+ * @param {object[]} warnings - the check's
+ * @returns {{ name: string, badges: string[], sources: unknown[], listeners: unknown[], warnings: number }}
+ */
+export function rowShown(row, defaultRow, warnings) {
+	return { name: row?.name, badges: badgeCodes(row, defaultRow, warnings), sources: listOf(row?.match?.sources), listeners: listOf(row?.match?.listeners), warnings: warnCount(row, warnings) };
+}
+
+/**
+ * The key a row's drawn content is kept under: what it draws, and the row's version.
+ * @param {object} row
+ * @param {object} shown - `rowShown` of the row
+ * @returns {string}
+ */
+export function rowKey(row, shown) {
+	return `${row.id}:${row.rowVersion}:${JSON.stringify(shown)}`;
+}
+
 /** The tester's listener pool: every listener any view names, sorted, distinct (§16). */
 export function listenerOptions(rows) {
 	const set = new Set();
