@@ -5,7 +5,7 @@
 
 /**
  * @fileoverview The editor warns of a forward zone before the save (CLDMV/digby#146): the composed page with zones.
- * `bravo` recurses and two zones forward for it; `open` recurses for every address and was stored while the public
+ * `bravo` is internal, recurses and is served, and two zones forward for it; `open` recurses for every address and was stored while the public
  * switch was on, so it is held back. The rows are one story.
  */
 
@@ -28,6 +28,10 @@ beforeAll(async () => {
 		before: async ({ t, apply }) => {
 			await t.storage.settings.set("digby.zones", "privateRanges", await seedFixture());
 			await fourViews({ t, apply });
+			// internal with a private source: the one kind of view whose recursion is served with the switch off
+			const bravo = (await t.api.views.list()).views.find((row) => row.name === "bravo");
+			const narrowed = await apply({ recordType: "view", op: "update", id: bravo.id, fields: { internal: true } });
+			if (narrowed.status !== "applied") throw new Error(`the view bravo was not made internal: ${JSON.stringify(narrowed)}`);
 			await t.storage.settings.set("digby.views", "publicRecursion", true);
 			const answer = await apply({ recordType: "view", op: "create", id: UUID.TB().toString(), fields: { name: "open", order: 50, match: { sources: ["*"], listeners: [], networks: [] }, recursion: true, internal: false, description: null } });
 			if (answer.status !== "applied") throw new Error(`the view open was not created: ${JSON.stringify(answer)}`);
@@ -60,6 +64,7 @@ describe("a forward zone in the editor", () => {
 	it("is warned about as soon as recursion is switched off, both of them, and not once it is on again", async () => {
 		await open("bravo");
 		expect(shown()).not.toContain(OFF);
+		expect(shown()).not.toContain(HELD);
 		recursion();
 		await until(() => shown().includes(OFF));
 		expect(shown()).toContain(OFF);
@@ -67,10 +72,12 @@ describe("a forward zone in the editor", () => {
 		recursion();
 		await until(() => !shown().includes(OFF));
 		expect(shown()).not.toContain(OFF);
+		expect(shown()).not.toContain(HELD);
 	});
 
 	it("is told as held back when the sources make the view so", async () => {
 		await open("bravo");
+		expect(shown()).not.toContain(HELD);
 		part(document, "views-editor-any").click();
 		await until(() => shown().includes(HELD));
 		expect(shown()).toContain(HELD);

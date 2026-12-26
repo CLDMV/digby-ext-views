@@ -15,7 +15,7 @@ import { fileURLToPath } from "node:url";
 import { checkViews } from "../../src/lib/check.mjs";
 import { liveWarnings } from "../../src/view/views/warnings.mjs";
 
-const view = (name, over = {}) => ({ id: name, name, order: over.order ?? 10, match: { sources: over.sources ?? ["10.0.10.0/24"], listeners: [], networks: [] }, recursion: over.recursion ?? true, internal: false, transfers: false, blocking: null, description: null });
+const view = (name, over = {}) => ({ id: name, name, order: over.order ?? 10, match: { sources: over.sources ?? ["10.0.10.0/24"], listeners: [], networks: [] }, recursion: over.recursion ?? true, internal: over.internal ?? true, transfers: false, blocking: null, description: null });
 const rows = [view("lan"), view("guests", { order: 20, sources: ["10.0.20.0/24"] })];
 const at = { defaultRow: null, privateRanges: ["10.0.0.0/8"] };
 const entry = (name, ...forwards) => ({ view: name, zones: [], forwards });
@@ -24,8 +24,8 @@ const two = [
 	{ view: "lan", zone: "example.org." }
 ];
 const forwarding = (out) => out.filter((w) => w.code === "FORWARD_VIEW_NO_RECURSION").map((w) => [w.view, w.zone, w.reason ?? "off"]);
-const live = ({ name = "lan", recursion = true, sources = ["10.0.10.0/24"], publicRecursion = false, ...rest }) =>
-	forwarding(liveWarnings({ draft: { name, sources, listeners: [], recursion, internal: false }, rows, publicRecursion, checked: [], forwards: two, ...at, ...rest }));
+const live = ({ name = "lan", recursion = true, sources = ["10.0.10.0/24"], internal = true, publicRecursion = false, ...rest }) =>
+	forwarding(liveWarnings({ draft: { name, sources, listeners: [], recursion, internal }, rows, publicRecursion, checked: [], forwards: two, ...at, ...rest }));
 const off = [
 	["lan", "example.net.", "off"],
 	["lan", "example.org.", "off"]
@@ -75,6 +75,10 @@ describe("the editor, before the save", () => {
 		expect(live({ sources: ["*"] })).toEqual(held);
 		expect(live({ sources: ["*"], publicRecursion: true })).toEqual([]);
 		expect(live({ sources: ["*"], recursion: false })).toEqual(off);
+	});
+
+	it("says a view not marked internal is held back, however narrow its sources", () => {
+		expect(live({ internal: false })).toEqual(held);
 	});
 
 	it("judges a new view by the name typed", () => {
