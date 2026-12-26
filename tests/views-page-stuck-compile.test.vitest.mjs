@@ -28,7 +28,7 @@ const announce = async () => {
 	await rig.t.scheduler.run("digby-ext-views.compile.changed");
 	await rig.r.catchUp();
 };
-const notices = () => ["views-notice-stuck", "views-notice-stuckStart"].map((id) => shown(part(rig.page, id)));
+const notices = () => ["views-notice-stuck", "views-notice-stuck-start"].map((id) => shown(part(rig.page, id)));
 const pushNotice = () => shownNotices(rig.page).join(" ").includes("The server has not received the latest views yet.");
 const faultNotice = () => shownNotices(rig.page).join(" ").includes("The classifier was not rebuilt");
 

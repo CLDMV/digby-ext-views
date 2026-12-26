@@ -55,11 +55,11 @@ export function skippedOf(before, warnings, rows, at) {
  * Why a run that does not end matters, or null while none is stuck (the tick says when one is, CLDMV/digby#140). The
  * health finding and the page's notice both ask here.
  * @param {object|null} status - `statusNow()`'s answer
- * @returns {"stuck"|"stuckStart"|null} `stuckStart` while the server has no views at all
+ * @returns {"stuck"|"stuck-start"|null} `stuck-start` while the server has no views at all
  */
 export function stuckReason(status) {
 	if (!status?.stuck) return null;
-	return status.served === null ? "stuckStart" : "stuck";
+	return status.served === null ? "stuck-start" : "stuck";
 }
 
 /**
@@ -73,7 +73,7 @@ export function findingsOf(status) {
 	const stuck = stuckReason(status);
 	// One `views.push`: the run that hangs comes before a failure of an earlier one, as nothing moves until it ends.
 	if (stuck) {
-		list.push({ code: "views.push", subject: "views", weight: stuck === "stuckStart" ? "outage" : "risk", since: status.stuck.since, reason: stuck, values: {}, link: "views" });
+		list.push({ code: "views.push", subject: "views", weight: stuck === "stuck-start" ? "outage" : "risk", since: status.stuck.since, reason: stuck, values: {}, link: "views" });
 	} else if (fault) {
 		// Until the server has taken a version it has no views at all, and answers every question with an error.
 		const none = status.served === null;

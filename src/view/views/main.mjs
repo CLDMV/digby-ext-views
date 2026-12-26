@@ -199,7 +199,7 @@ export function render(host, ctx, mount) {
 
 	const faultNotice = ui.notice({ textKey: "views.lastFaultNotice", tone: "warn" });
 	const pushNotice = ui.notice({ textKey: "views.pushNotice", tone: "warn" });
-	const stuckNotices = { stuck: ui.notice({ textKey: "views.stuckNotice", tone: "warn" }), stuckStart: ui.notice({ textKey: "views.stuckStartNotice", tone: "warn" }) };
+	const stuckNotices = { stuck: ui.notice({ textKey: "views.stuckNotice", tone: "warn" }), "stuck-start": ui.notice({ textKey: "views.stuckStartNotice", tone: "warn" }) };
 	const statusNotice = ui.notice({ textKey: "views.statusUnavailable", tone: "neutral" });
 	const checkNotice = ui.notice({ textKey: "views.checkUnavailable", tone: "neutral" });
 	// §9.3 kind 5: a renderer read's or write's LOCAL rejection shows here — a page notice whose text is an i18n
