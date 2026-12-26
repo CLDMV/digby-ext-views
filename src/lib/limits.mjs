@@ -191,11 +191,32 @@ export function storedSources(raw) {
 	return sources;
 }
 
+/**
+ * A stored or given list as it can be read: what is not a list reads as an empty one.
+ * @param {unknown} value
+ * @returns {unknown[]}
+ */
+export function listOf(value) {
+	return Array.isArray(value) ? value : [];
+}
+
+const matchFault = (code, message) => new ViewError(code, message, { field: "match" });
+
+/**
+ * Why a value can't be a `match` at all, for a stored row, and for an update before it merges the keys.
+ * @param {unknown} value
+ * @returns {ViewError|null}
+ */
+export function matchObjectFault(value) {
+	return value === null || typeof value !== "object" || Array.isArray(value) ? matchFault("BAD_VIEW", "match is a plain object with sources, listeners and networks") : null;
+}
+
 /** `match`: its first shape fault, else the stored sources and, apart from the shape, whether there are too many entries. */
 function readMatch(value) {
 	const match = value ?? {};
-	const bad = (code, message) => ({ fault: new ViewError(code, message, { field: "match" }) });
-	if (match === null || typeof match !== "object" || Array.isArray(match)) return bad("BAD_VIEW", "match is a plain object with sources, listeners and networks");
+	const bad = (code, message) => ({ fault: matchFault(code, message) });
+	const shape = matchObjectFault(match);
+	if (shape) return { fault: shape };
 	for (const key of ["sources", "listeners", "networks"]) {
 		if (!Array.isArray(match[key])) return bad("BAD_VIEW", `match.${key} is an array`);
 	}

@@ -11,7 +11,7 @@
  * runs it directly and the page's wiring only renders what it answers.
  */
 
-import { fieldFault, nextOrder, orderedViews, shownDescription } from "../../lib/limits.mjs";
+import { fieldFault, listOf, nextOrder, orderedViews, shownDescription } from "../../lib/limits.mjs";
 import { isDefaultView } from "../../lib/names.mjs";
 
 /** The rows in display order: by `order`, then by name (§16's ordered list). */
@@ -45,12 +45,11 @@ export function reorderWrites(rows, key, toIndex) {
 
 /** The editor's draft from a stored row (null on create). */
 export function draftFromRow(row) {
-	const list = (value) => (Array.isArray(value) ? [...value] : []);
 	return {
 		name: row?.name ?? "",
 		description: shownDescription(row?.description),
-		sources: list(row?.match?.sources),
-		listeners: list(row?.match?.listeners),
+		sources: [...listOf(row?.match?.sources)],
+		listeners: [...listOf(row?.match?.listeners)],
 		recursion: row?.recursion === true,
 		internal: row?.internal === true
 	};
@@ -138,7 +137,7 @@ export function warnCount(row, warnings) {
 /** The tester's listener pool: every listener any view names, sorted, distinct (§16). */
 export function listenerOptions(rows) {
 	const set = new Set();
-	for (const row of Array.isArray(rows) ? rows : []) for (const l of row?.match?.listeners ?? []) set.add(l);
+	for (const row of Array.isArray(rows) ? rows : []) for (const l of listOf(row?.match?.listeners)) set.add(l);
 	return [...set].sort();
 }
 

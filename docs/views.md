@@ -15,7 +15,7 @@
 
 The views page lists the views in order, edits them and picks the default one; when two people move views at the same time, part of one move can be left out without a notice (CLDMV/rummage#1366).
 
-A view with a stored setting that can't be used is left out; saving it in the editor puts that right with the values shown. An update over the API that leaves another setting unusable is still accepted, so they can be repaired one at a time, and `views.check` and the list say the view stays left out until all are right.
+A view with a stored setting that can't be used is left out; saving it in the editor puts that right with the values shown. An update over the API that leaves another setting unusable is still accepted (except `match`, which every update must leave usable), so they can be repaired one at a time, and `views.check` and the list say the view stays left out until all are right.
 
 ## The sectional layout
 

@@ -36,7 +36,7 @@
 
 import { orderedRows, reorderWrites, draftFromRow, changedFields, defaultWrite, noticeState, badgeCodes, warnCount, splitWarnings, listenerOptions, testerFields, editorWarnings } from "./page.mjs";
 import { validateDraft, liveWarnings } from "./warnings.mjs";
-import { isAnySources, numberedViews, settingsFault } from "../../lib/limits.mjs";
+import { isAnySources, listOf, numberedViews, settingsFault } from "../../lib/limits.mjs";
 import { isNameTaken } from "../../lib/names.mjs";
 
 /** How long a keystroke waits before the live warnings rebuild (§16). */
@@ -295,9 +295,9 @@ export function render(host, ctx, mount) {
 		node.appendChild(ui.chipGroup({
 			compact: true,
 			items: [
-				...(row.match?.sources ?? []).map((s) => ({ id: `s:${s}`, label: s })),
+				...listOf(row.match?.sources).map((s) => ({ id: `s:${s}`, label: s })),
 				// §16: an i18n-labelled chip per listener — the label is the key's text, the value the listener.
-				...(row.match?.listeners ?? []).map((l) => ({ id: `l:${l}`, label: t("listenerChip", { listener: l }) }))
+				...listOf(row.match?.listeners).map((l) => ({ id: `l:${l}`, label: t("listenerChip", { listener: l }) }))
 			]
 		}));
 		const count = warnCount(row, checkWarnings);
@@ -518,6 +518,11 @@ export function render(host, ctx, mount) {
 		}));
 	};
 
+	/** The row the editor is on, as it is stored now. */
+	const storedRow = (refs) => rows.find((r) => r.id === refs.row.id) ?? refs.row;
+	/** What saving an existing view sends: only what changed or can't be used — never a whole-row overwrite. */
+	const fieldsToSave = (refs) => changedFields(refs.draft, refs.row, { current: storedRow(refs), rows });
+
 	// ---- the editor sheet: the record pattern (view + edit, recordId for the banner) ----
 	const openEditor = (row) => {
 		// The row's buttons capture the row as it was at build; the CURRENT row (a later watch tick may have bumped
@@ -586,8 +591,9 @@ export function render(host, ctx, mount) {
 			const field = validateDraft(refs.draft, { name: !refs.existing, taken });
 			const messages = [...field.name, ...field.sources, ...field.listeners].map((f) => t(`field.${f.code}`, f.params));
 			const live = editorWarnings(liveWarnings({ draft: refs.draft, rows, defaultRow, publicRecursion, privateRanges, existing: refs.existing, checked: checkWarnings }), refs.draft.name);
-			const current = refs.existing ? rows.find((r) => r.id === refs.row.id) ?? refs.row : null;
-			const repair = current && settingsFault(current).fault ? [t("damagedRepair")] : [];
+			const current = refs.existing ? storedRow(refs) : null;
+			// whether a save as the editor stands leaves a row that can be used
+			const repair = current && settingsFault(current).fault ? [t(settingsFault({ ...current, ...fieldsToSave(refs) }).fault ? "damagedChange" : "damagedRepair")] : [];
 			const lines = [...repair, ...messages, ...live.map((w) => t(`warning.${w.code}${w.reason ? `.${w.reason}` : ""}`, { view: w.view ?? refs.draft.name, ...w }))];
 			const text = lines.join(" ");
 			if (text !== warned) warnNotice.setText((warned = text));
@@ -646,8 +652,7 @@ export function render(host, ctx, mount) {
 		// the reason (§9.3 kind 5's exclusions — the editor's save is not a page notice). A server refusal never
 		// reaches this promise (a facade write resolves on the local write) — the sheet's record banner shows it.
 		if (refs.existing) {
-			// only what changed or can't be used — never a whole-row overwrite
-			const fields = changedFields(refs.draft, refs.row, { current: rows.find((r) => r.id === refs.row.id) ?? refs.row, rows });
+			const fields = fieldsToSave(refs);
 			if (Object.keys(fields).length > 0) await records.update(refs.row.id, fields);
 		} else {
 			await records.create({ name: refs.draft.name, description: refs.draft.description === "" ? null : refs.draft.description, match: { networks: [], sources: [...refs.draft.sources], listeners: [...refs.draft.listeners] }, recursion: refs.draft.recursion, internal: refs.draft.internal });

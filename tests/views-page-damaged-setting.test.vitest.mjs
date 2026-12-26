@@ -36,13 +36,15 @@ const damage = (t, id, fields) => {
 beforeAll(async () => {
 	rig = await createViewsRig({
 		before: async ({ t, apply }) => {
-			for (const name of [...CASES.map(([n]) => n), "healthy", "later"]) {
+			for (const name of [...CASES.map(([n]) => n), "healthy", "later", "unlisted", "doubled"]) {
 				const id = UUID.TB().toString();
 				ids.set(name, id);
 				const answer = await apply({ recordType: "view", op: "create", id, fields: { name, order: ids.size * 10 + 100, match: { sources: [`${address(name)}/32`], listeners: [], networks: [] }, recursion: false, internal: false, description: null } });
 				if (answer.status !== "applied") throw new Error(`the view ${name} was not created: ${JSON.stringify(answer)}`);
 			}
 			for (const [name, fields] of CASES) damage(t, ids.get(name), fields);
+			damage(t, ids.get("unlisted"), { match: { sources: "x", listeners: 5, networks: [] } });
+			damage(t, ids.get("doubled"), { match: { sources: [`${address("doubled")}/32`, address("doubled")], listeners: [], networks: [] } });
 		}
 	});
 	await until(() => rowOf(rig.page, "later"));
@@ -69,6 +71,7 @@ const save = async (sheet) => {
 	await rig.r.catchUp();
 };
 const REPAIR = "Saving puts it right";
+const CHANGE = "Change what can't be used";
 
 describe("saving a view with a setting that can't be used", () => {
 	it.each(CASES)("puts %s right", async (name, _damage, after) => {
@@ -81,6 +84,29 @@ describe("saving a view with a setting that can't be used", () => {
 		expect(stored(name)).toMatchObject(after);
 		expect(Number.isInteger(stored(name).order)).toBe(true);
 		expect(await served(name)).toBe(true);
+	});
+
+	it("lists and puts right a view whose sources and listeners are no lists", async () => {
+		const skipped = async () => {
+			await rig.t.api.views.compile();
+			return (await rig.t.api.views.check()).warnings.some((w) => w.code === "BAD_STORED_VIEW" && w.id === ids.get("unlisted"));
+		};
+		expect(await skipped()).toBe(true);
+		const sheet = await open("unlisted");
+		await until(() => shown().includes(REPAIR));
+		expect(shown()).toContain(REPAIR);
+		await save(sheet);
+		await until(() => Array.isArray(stored("unlisted").match.sources));
+		expect(stored("unlisted").match).toEqual({ sources: [], listeners: [], networks: [] });
+		expect(await skipped()).toBe(false);
+	});
+
+	it("does not promise a repair that the entries shown would not make", async () => {
+		const sheet = await open("doubled");
+		await until(() => shown().includes(CHANGE));
+		expect(shown()).toContain(CHANGE);
+		expect(shown()).not.toContain(REPAIR);
+		sheet.close?.("api");
 	});
 
 	it("writes nothing for a healthy view", async () => {

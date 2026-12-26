@@ -25,7 +25,7 @@ import { answer } from "@cldmv/rummage/answer";
 import { ViewError } from "./errors.mjs";
 import { isBroad, parseCidr, parsePrivateTable } from "./cidr.mjs";
 import { isDefaultView, isNameTaken, isViewName, RESERVED_VIEW_NAME } from "./names.mjs";
-import { effectiveRecursionOf, ENTRY_LIMIT, isAnyAddress, isAnySources, isPublicRecursive, nextOrder, normalizeStored, settingsFault, VIEW_LIMIT } from "./limits.mjs";
+import { effectiveRecursionOf, ENTRY_LIMIT, isAnyAddress, isAnySources, isPublicRecursive, listOf, matchObjectFault, nextOrder, normalizeStored, settingsFault, VIEW_LIMIT } from "./limits.mjs";
 import { entryCount } from "./classifier.mjs";
 
 // normalizeStored is the stored-row shape check the pass and check share (§6.4 step 3, §9.2): it lives in the
@@ -137,9 +137,8 @@ export function validateViewWrite(mutation, current, by, deps) {
 		// A non-object match on an update is refused before the merge: spreading a string, an array, a number or
 		// null would keep the current match and silently drop the caller's write (the r1 review's M2).
 		const given = mutation.fields?.match;
-		if (given !== undefined && (given === null || typeof given !== "object" || Array.isArray(given))) {
-			throw new ViewError("BAD_VIEW", "match is a plain object with sources, listeners and networks", { field: "match" });
-		}
+		const shape = given === undefined ? null : matchObjectFault(given);
+		if (shape) throw shape;
 		fields.match = { ...(current?.match ?? {}), ...(fields.match ?? {}) };
 	} else if (fields.match === undefined || (fields.match !== null && typeof fields.match === "object" && !Array.isArray(fields.match))) {
 		fields.match = { sources: [], listeners: [], networks: [], ...(fields.match ?? {}) };
@@ -190,7 +189,8 @@ export function validateViewWrite(mutation, current, by, deps) {
 				why = "clearing internal on a public-recursive view is refused";
 			} else {
 				for (const source of sources) {
-					const wasThere = isAnySources(current?.match?.sources ?? []) || (current?.match?.sources ?? []).includes(source);
+					const held = listOf(current?.match?.sources);
+					const wasThere = isAnySources(held) || held.includes(source);
 					const wide = isAnyAddress(source) || isBroad(parseCidr(source), privateTable);
 					if (wide && !wasThere) {
 						why = `adding ${source} makes the view public-recursive`;
