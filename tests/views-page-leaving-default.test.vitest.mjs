@@ -19,7 +19,7 @@
  */
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { createViewsRig, fourViews, until, names, pick, pickerText, rowOf, buttonOf, keydown } from "./helpers/views-rig.mjs";
+import { createViewsRig, fourViews, until, names, pick, pickerText, pickerOff, rowOf, buttonOf, keydown } from "./helpers/views-rig.mjs";
 import { entry, standIn, held, delivered, question, sentences, answerWith } from "./helpers/leaving-rig.mjs";
 
 const server = standIn();
@@ -31,7 +31,7 @@ beforeAll(async () => {
 afterAll(() => rig?.close());
 
 const stored = () => rig.rows("view-default").map((row) => row.view);
-const settledOn = (view) => until(() => stored()[0] === view && rig.outbox().length === 0 && pickerText(rig.page) === view);
+const settledOn = (view) => until(() => stored()[0] === view && rig.outbox().length === 0 && pickerText(rig.page) === view && !pickerOff(rig.page));
 
 describe("the question before another default view", () => {
 	it("C4 asks, and Cancel puts the picker back and writes nothing", async () => {

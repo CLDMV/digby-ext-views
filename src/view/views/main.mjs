@@ -707,6 +707,7 @@ export function render(host, ctx, mount) {
 			mode: "edit",
 			edit: () => ({ body, save: () => saveDraft(sheet) })
 		});
+		refs.body = body;
 		refs.sheet = sheet; // dispose closes it (the r2 review's should-fix)
 		sheet.open();
 		rebuildSources();
@@ -737,7 +738,11 @@ export function render(host, ctx, mount) {
 			? { type: "view", op: "update", id: refs.row.id, fields: fieldsToSave(refs) }
 			: { type: "view", op: "create", fields: { name: refs.draft.name, description: refs.draft.description === "" ? null : refs.draft.description, match: { networks: [], sources: [...refs.draft.sources], listeners: [...refs.draft.listeners] }, recursion: refs.draft.recursion, internal: refs.draft.internal } };
 		if (refs.existing && Object.keys(change.fields).length === 0) return true;
-		if (!(await mayLeave(change, () => root.isConnected && editorRefs === refs))) return false; // the form keeps what was typed
+		// The form takes nothing in while the answer is on its way: what was typed then would not be in `change`.
+		refs.body.toggleAttribute("inert", true);
+		const go = await mayLeave(change, () => root.isConnected && editorRefs === refs);
+		refs.body.toggleAttribute("inert", false);
+		if (!go) return false; // the form keeps what was typed
 		if (refs.existing) await records.update(change.id, change.fields);
 		else await records.create(change.fields);
 		return true;

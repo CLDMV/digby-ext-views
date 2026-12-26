@@ -52,6 +52,8 @@ The answer is the server's (`server.askers.leaving`): a list of `{ address, list
 
 The page asks before it saves in the view editor and before it takes another default view. If the server names busy devices, a question lists up to three of them and how many more there are, with "Save anyway" and "Cancel". Cancel writes nothing: the editor keeps what was typed, and the default picker goes back to the stored view.
 
+While the editor waits for the answer, its form takes no input.
+
 The question never holds up a save. When the device is offline, the command is refused or fails, or nothing has answered after 2 seconds, the save goes ahead. Except when offline, the page then says that it couldn't check.
 
 The page doesn't ask before a view is moved, which shows at once and is taken back with one key, and can't ask before `privateRanges` or `publicRecursion` is changed, which happens on the settings page.

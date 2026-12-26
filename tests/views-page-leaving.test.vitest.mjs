@@ -67,6 +67,7 @@ describe("the question before a save in the editor", () => {
 		expect(stored()).toEqual(before);
 		expect(sheetOpen()).toBeTruthy();
 		expect(description().value).toBe("the rooms");
+		expect(description().closest("[inert]"), "and takes typing again").toBe(null);
 	});
 
 	it("C2 writes once after Save anyway", async () => {
@@ -184,6 +185,7 @@ describe("a question with no answer", () => {
 		server.say(() => slow.answer);
 		await saveDescription("twice");
 		save();
+		expect(description().closest("[inert]"), "the form takes nothing in while it asks").toBeTruthy();
 		slow.give([entry("10.0.10.1")]);
 		await until(question);
 		save();
