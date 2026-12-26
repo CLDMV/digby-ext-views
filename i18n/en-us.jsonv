@@ -17,6 +17,16 @@
 	views: {
 		displayName: "Views",
 		description: "Order and edit the DNS views, choose the default one, and test which view a client lands in.",
+		settings: {
+			privateRanges: {
+				label: "Private address ranges",
+				description: "The address ranges Digby treats as private, not open to the internet."
+			},
+			publicRecursion: {
+				label: "Look up names for strangers",
+				description: "When on, strangers on the internet could have Digby look up any name. Off is right for a home."
+			}
+		},
 		addView: "Add view",
 		noViews: "No views yet — add the first one.",
 		lastFaultNotice: "The classifier was not rebuilt: the previous one is still serving.",

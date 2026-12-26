@@ -35,12 +35,11 @@
  */
 
 export const settings = {
-	// The private-range table (CLDMV/digby#15 §7.1): the app pins the one table (its own private-ranges.json) as
-	// this setting's default with userControllable: false — the compile pass and `check` read it at every run.
-	// `access: "readable"` because any caller may read it and only this extension writes it (and it never does):
-	// without it, an outside caller could store a value that beats the app's pinned default and make every
-	// address private. No settings-page control — the app pins it (§13); the shape is validated by the parser
-	// (§4.5), capped at 256 entries.
+	// The private-range table (CLDMV/digby#15 §7.1): the addresses that count as home, read by the compile pass and
+	// `check` at every run. The app doesn't pin it, so it starts empty, and the settings page offers it.
+	// `access: "readable"` because any caller may read it but no other extension may write it: without it, one could
+	// store a value that makes every address private. The shape is validated by the parser (§4.5), capped at 256
+	// entries.
 	privateRanges: {
 		type: "json",
 		default: [],
