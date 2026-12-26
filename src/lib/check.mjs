@@ -121,8 +121,8 @@ export function checkViews({ rows, defaultRow, publicRecursion, privateRanges, r
 				warnings.push({ code: "DANGLING_ZONE_VIEW", view: entry.view, zone, message: `a zone references view "${entry.view}", which is not stored` });
 			} else if (live.effectiveRecursion !== true) {
 				const held = heldBack.has(live.name);
-				const why = held ? 'and recursion is switched on, but Digby holds it back: the view isn\'t limited to private clients, and recursion for the internet is switched off' : ", but the view has recursion off, so it never will";
-				warnings.push({ code: "FORWARD_VIEW_NO_RECURSION", view: entry.view, zone, ...(held ? { reason: "HELD" } : {}), message: `zone "${zone}" forwards for view "${entry.view}"${held ? " " : ""}${why}` });
+				const why = held ? " and recursion is switched on, but Digby holds it back: recursion for the internet is switched off, and this view counts as open to it" : ", but the view has recursion off, so it never will";
+				warnings.push({ code: "FORWARD_VIEW_NO_RECURSION", view: entry.view, zone, ...(held ? { reason: "HELD" } : {}), message: `zone "${zone}" forwards for view "${entry.view}"${why}` });
 			}
 		}
 	}
