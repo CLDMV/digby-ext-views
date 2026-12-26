@@ -57,7 +57,7 @@ describe("the check's forwards", () => {
 
 	it("say of a view held back that it is held back", () => {
 		const out = check([entry("lan", "example.net.")], [view("lan", { sources: ["*"] })]);
-		expect(out.warnings).toContainEqual({ code: "FORWARD_VIEW_NO_RECURSION", view: "lan", zone: "example.net.", reason: "HELD", message: 'zone "example.net." forwards for view "lan" and recursion is switched on, but Digby holds it back: the view isn\'t "Internal only", and recursion for the internet is switched off' });
+		expect(out.warnings).toContainEqual({ code: "FORWARD_VIEW_NO_RECURSION", view: "lan", zone: "example.net.", reason: "HELD", message: 'zone "example.net." forwards for view "lan" and recursion is switched on, but Digby holds it back: the view isn\'t limited to private clients, and recursion for the internet is switched off' });
 	});
 });
 
