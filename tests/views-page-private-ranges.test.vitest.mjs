@@ -12,7 +12,7 @@ import { loadJsonv } from "@cldmv/rummage/jsonv";
 import { createViewsRig, names, part, until } from "./helpers/views-rig.mjs";
 import { looseWords } from "../src/view/views/page.mjs";
 
-const EMPTY = "No address ranges count as home.";
+const EMPTY = "No address ranges count as home";
 const NO_LIST = "can't be used, because what is stored is no list";
 const UNREADABLE = "Entry 2 of the address ranges that count as home isn't an address range";
 
