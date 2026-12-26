@@ -53,7 +53,8 @@ export const CHECK_WARNING_CODES = Object.freeze([
  * @param {{ rows: object[], defaultRow: object|null, publicRecursion: boolean, privateRanges: unknown, references: Array<{ view: string, zones: string[], forwards: string[] }>|null, unanswered?: boolean }} input
  *   `references` is zones' `self.zones.view.references()` list (null when zones gave none); `unanswered` is true when
  *   zones is installed and gave none
- * @returns {{ ok: boolean, warnings: object[] }}
+ * @returns {{ ok: boolean, warnings: object[], forwards: Array<{ view: string, zone: string }>|null }} `forwards` is every
+ *   forward zone `references` names for a view, warned about or not; null when there is no `references`
  */
 export function checkViews({ rows, defaultRow, publicRecursion, privateRanges, references, unanswered }) {
 	const warnings = [];
@@ -75,7 +76,7 @@ export function checkViews({ rows, defaultRow, publicRecursion, privateRanges, r
 
 	// The default, the budgets and effective recursion: the pass's own steps (§6.4 steps 4-7).
 	const set = keptViews({ views: normalized, defaultRow, publicRecursion, privateTable, rows: stored });
-	const { views: kept, defaultName } = set;
+	const { views: kept, defaultName, heldBack } = set;
 	warnings.push(...set.warnings);
 
 	// The build's own warnings (§4.8), computed with the same steps as the pass.
@@ -105,6 +106,9 @@ export function checkViews({ rows, defaultRow, publicRecursion, privateRanges, r
 	// appear; the validate leaf's shape is an entry per view with its zones and forward zones. A view dropped by
 	// the limits above counts as missing here — a DANGLING_ZONE_VIEW names it, and the drop's TOO_MANY names the
 	// row, so both sides of the store state are visible.
+	// Every forward zone goes into `forwards` too (CLDMV/digby#146): the editor cannot ask zones, and it warns before a
+	// save that costs a view its recursion.
+	const forwards = Array.isArray(references) ? [] : null;
 	for (const entry of Array.isArray(references) ? references : []) {
 		if (!entry || typeof entry.view !== "string") continue;
 		const live = kept.find((row) => row.name === entry.view);
@@ -112,10 +116,13 @@ export function checkViews({ rows, defaultRow, publicRecursion, privateRanges, r
 			if (!live) warnings.push({ code: "DANGLING_ZONE_VIEW", view: entry.view, zone, message: `a zone references view "${entry.view}", which is not stored` });
 		}
 		for (const zone of entry.forwards ?? []) {
+			forwards.push({ view: entry.view, zone });
 			if (!live) {
 				warnings.push({ code: "DANGLING_ZONE_VIEW", view: entry.view, zone, message: `a zone references view "${entry.view}", which is not stored` });
 			} else if (live.effectiveRecursion !== true) {
-				warnings.push({ code: "FORWARD_VIEW_NO_RECURSION", view: entry.view, zone, message: `zone "${zone}" forwards for view "${entry.view}", but the view has recursion off, so it never will` });
+				const held = heldBack.has(live.name);
+				const why = held ? "the view can be reached from the internet and recursion for the internet is switched off, so its recursion is held back and" : "the view has recursion off, so";
+				warnings.push({ code: "FORWARD_VIEW_NO_RECURSION", view: entry.view, zone, ...(held ? { reason: "HELD" } : {}), message: `zone "${zone}" forwards for view "${entry.view}", but ${why} it never will` });
 			}
 		}
 	}
@@ -126,5 +133,5 @@ export function checkViews({ rows, defaultRow, publicRecursion, privateRanges, r
 	}
 
 	// Slice 1 has no refusal-grade warning, so ok is always true (§9.2) — kept for the G13 operation shape.
-	return { ok: true, warnings };
+	return { ok: true, warnings, forwards };
 }

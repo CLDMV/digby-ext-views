@@ -70,6 +70,7 @@ export function render(host, ctx, mount) {
 	let privateRanges = [];
 	let status = null;
 	let checkWarnings = []; // views.check's answer, for the list's badges and warning counts
+	let checkForwards = null; // and its forward zones, for the editor
 	let defaultPendingId = null; // the first create's minted id, until the watch confirms the singleton (the race fix)
 	let editorRefs = null;
 	let warnTimer = 0;
@@ -131,6 +132,7 @@ export function render(host, ctx, mount) {
 	const applyCheck = (next) => {
 		const row = Array.isArray(next) ? next[0] ?? null : next ?? null;
 		checkWarnings = Array.isArray(row?.warnings) ? row.warnings : [];
+		checkForwards = row?.forwards;
 		checkNotice.setVisible(false);
 		paintList(); // the warning counts and the suppressed badge follow the check
 		paintLoose();
@@ -598,7 +600,7 @@ export function render(host, ctx, mount) {
 			const taken = isNameTaken(rows, refs.draft.name, !refs.existing);
 			const field = validateDraft(refs.draft, { name: !refs.existing, taken });
 			const messages = [...field.name, ...field.sources, ...field.listeners].map((f) => t(`field.${f.code}`, f.params));
-			const live = editorWarnings(liveWarnings({ draft: refs.draft, rows, defaultRow, publicRecursion, privateRanges, existing: refs.existing, checked: checkWarnings }), refs.draft.name);
+			const live = editorWarnings(liveWarnings({ draft: refs.draft, rows, defaultRow, publicRecursion, privateRanges, existing: refs.existing, checked: checkWarnings, forwards: checkForwards }), refs.draft.name);
 			const current = refs.existing ? storedRow(refs) : null;
 			// what a save sends, and never that it will be taken: the server judges it by more than the settings
 			const damaged = current && !nameFault(current.name) && settingsFault(current).fault ? [t(settingsFault({ ...current, ...fieldsToSave(refs) }).fault ? "damagedChange" : "damagedSave")] : [];

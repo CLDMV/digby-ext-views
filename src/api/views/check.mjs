@@ -29,7 +29,7 @@ import { askZones } from "../../lib/zones.mjs";
 /**
  * The `view-check` state read (§8.2): ONE object — the scope's one row, its id "check" — the G13 answer shape
  * (`ok` + `warnings`) under the row id. A fault propagates: a check that cannot read fails, it does not guess.
- * @returns {Promise<{ id: string, ok: boolean, warnings: object[] }>}
+ * @returns {Promise<{ id: string, ok: boolean, warnings: object[], forwards: Array<{ view: string, zone: string }>|null }>}
  * @throws a fault — a rejected read propagates (§9.2)
  */
 export default async function check() {
@@ -40,5 +40,5 @@ export default async function check() {
 	// The leaf is undefined when zones is not running or not installed.
 	const { references, unanswered } = await askZones(self.zones?.view?.references, (type) => self.host.records.declared(type));
 	const answer = checkViews({ rows, defaultRow, publicRecursion, privateRanges, references, unanswered });
-	return { id: "check", ok: answer.ok, warnings: answer.warnings };
+	return { id: "check", ok: answer.ok, warnings: answer.warnings, forwards: answer.forwards };
 }

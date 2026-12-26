@@ -46,8 +46,8 @@ export function damagedWarning(row, rows, refusal) {
  * @param {{ views: object[], defaultRow: object|null, publicRecursion: unknown, privateTable: object[], rows?: unknown[] }} input
  *   `views` are the normalized rows; only `publicRecursion === true` turns the switch on; `rows` are all the stored
  *   rows, for the places the warnings name
- * @returns {{ views: object[], defaultName: string|null, warnings: object[] }} `views` the kept ones, the default
- *   first, each with its `effectiveRecursion`
+ * @returns {{ views: object[], defaultName: string|null, warnings: object[], heldBack: Set<string> }} `views` the kept
+ *   ones, the default first, each with its `effectiveRecursion`; `heldBack` the names whose recursion is on and held back
  */
 export function keptViews({ views, defaultRow, publicRecursion, privateTable, rows = views }) {
 	const warnings = [];
@@ -75,15 +75,17 @@ export function keptViews({ views, defaultRow, publicRecursion, privateTable, ro
 
 	// Effective recursion per view (§3.5), with RECURSION_SUPPRESSED for each suppressed one.
 	const effective = new Map();
+	const heldBack = new Set();
 	for (const row of kept) {
 		const value = effectiveRecursionOf(row, { publicRecursion: publicRecursion === true, defaultName, privateTable });
 		effective.set(row.name, value);
 		if (row.recursion === true && value === false) {
+			heldBack.add(row.name);
 			warnings.push({ code: "RECURSION_SUPPRESSED", view: row.name, message: "recursion is stored on but the switch suppresses it — the view serves no recursion" });
 		}
 	}
 
 	if (kept.length === 0) warnings.push({ code: "NO_VIEWS", message: "no views are stored — the fallback serves every client" });
 
-	return { views: kept.map((row) => ({ ...row, effectiveRecursion: effective.get(row.name) })), defaultName, warnings };
+	return { views: kept.map((row) => ({ ...row, effectiveRecursion: effective.get(row.name) })), defaultName, warnings, heldBack };
 }

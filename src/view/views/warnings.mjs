@@ -40,10 +40,14 @@ export function validateDraft(draft, options = {}) {
 	return { name, sources, listeners };
 }
 
-/** The forward zones a check's warnings tell of, as `checkViews` reads them: the page cannot ask zones itself, and
- * whether a view forwards is for the draft's recursion to say. */
-function forwardsOf(checked) {
-	return checked.flatMap((warning) => (warning?.code === "FORWARD_VIEW_NO_RECURSION" ? [{ view: warning.view, zones: [], forwards: [warning.zone] }] : []));
+/**
+ * The forward zones the editor knows, as `checkViews` reads them: the page cannot ask zones itself. They are the
+ * check's own list, an empty one too; an answer without a list (an older server's, or null when zones gave none, which
+ * has no such warnings either) leaves those its warnings tell of.
+ */
+function knownForwards(forwards, warnings) {
+	const list = Array.isArray(forwards) ? forwards : warnings.filter((warning) => warning?.code === "FORWARD_VIEW_NO_RECURSION");
+	return list.map(({ view, zone }) => ({ view, zones: [], forwards: [zone] }));
 }
 
 /**
@@ -61,9 +65,10 @@ function forwardsOf(checked) {
  *   draft has no live warnings until the name is free
  * @param {object[]} [checked] — the warnings of the server's last check, for what they say of zones. That a view is left out is about the stored
  *   row, which the draft does not show (its yes-or-no fields are always booleans), so that is taken as the server said it
+ * @param {Array<{ view: string, zone: string }>|null} [forwards] - the server's last check's forward zones, by view
  * @returns {object[]} the warnings the draft's pass would carry (an empty array: the draft builds clean)
  */
-export function liveWarnings({ draft, rows, defaultRow, publicRecursion, privateRanges, existing = true, checked }) {
+export function liveWarnings({ draft, rows, defaultRow, publicRecursion, privateRanges, existing = true, checked, forwards }) {
 	const watched = Array.isArray(rows) ? rows : [];
 	if (isNameTaken(watched, draft?.name, !existing)) return [];
 	const stored = watched.find((row) => row?.name === draft?.name);
@@ -77,7 +82,7 @@ export function liveWarnings({ draft, rows, defaultRow, publicRecursion, private
 	};
 	const others = watched.filter((row) => row?.name !== draft?.name);
 	const said = Array.isArray(checked) ? checked : [];
-	const { warnings } = checkViews({ rows: [merged, ...others], defaultRow, publicRecursion: publicRecursion === true, privateRanges, references: forwardsOf(said) });
+	const { warnings } = checkViews({ rows: [merged, ...others], defaultRow, publicRecursion: publicRecursion === true, privateRanges, references: knownForwards(forwards, said) });
 	const leftOut = existing ? said.filter((warning) => warning?.code === "DANGLING_ZONE_VIEW" && warning.view === draft?.name) : [];
 	const drafted = warnings.filter((warning) => warning.code !== "DANGLING_ZONE_VIEW" && (warning.code !== "BAD_STORED_VIEW" || warning.id === "draft"));
 	return [...drafted, ...leftOut];
