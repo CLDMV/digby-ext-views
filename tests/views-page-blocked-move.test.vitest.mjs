@@ -54,6 +54,7 @@ describe("a move past a damaged view", () => {
 	it("is not made, and the view is named", async () => {
 		up("carol");
 		await stopped();
+		expect(document.querySelector(".hui-sortable__live"), "no move is announced").toBeNull();
 	});
 
 	it("that does not touch it works as before, and takes the notice away", async () => {
@@ -72,5 +73,15 @@ describe("a move past a damaged view", () => {
 		up("bravo");
 		await stopped();
 		rig.r.setOnline(true);
+	});
+
+	it("loses its notice once the view is repaired", async () => {
+		expect(local()).toContain("can't be moved past");
+		const { id } = rig.rows("view").find((row) => row.name === "bravo");
+		const answer = await rig.apply({ recordType: "view", op: "update", id, fields: { match: { sources: ["10.0.60.2/32"], listeners: [], networks: [] } } });
+		expect(answer.status).toBe("applied");
+		await rig.r.catchUp();
+		await until(() => local() === "");
+		expect(local()).toBe("");
 	});
 });

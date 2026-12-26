@@ -50,12 +50,12 @@ export function reorderWrites(rows, key, toIndex) {
  * the server would refuse (CLDMV/digby#156). Nothing is numbered around it.
  * @param {object[]} rows - the listed rows
  * @param {Array<{ id: string }>} writes - `reorderWrites`' answer
- * @returns {string|null}
+ * @returns {{ id: string, view: string }|null}
  */
 export function moveBlocker(rows, writes) {
 	const written = new Set(writes.map((write) => write.id));
 	const blocker = orderedRows(rows).find((row) => written.has(row.id) && orderWriteFault(row));
-	return blocker ? viewCalled(blocker, rows) : null;
+	return blocker ? { id: blocker.id, view: viewCalled(blocker, rows) } : null;
 }
 
 /** The editor's draft from a stored row (null on create). */

@@ -335,7 +335,7 @@ export function nameFault(name) {
 
 /**
  * Why a write that only gives a stored view another place is refused, or null: the server judges its name and its
- * `match` on every write of it (CLDMV/digby#156). This alone says that a view can't be written.
+ * `match` on every write of it (CLDMV/digby#156), with the same `nameFault` and `readMatch` as here.
  * @param {object} row - the stored view
  * @returns {ViewError|null}
  */
