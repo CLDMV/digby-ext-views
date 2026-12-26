@@ -15,6 +15,8 @@ let rig;
 beforeAll(async () => {
 	rig = await createViewsRig({ boot: false, before: fourViews });
 	await until(() => names(rig.page).length === 4);
+	// The check's answer comes by itself, and draws bravo again: a row must not start before it.
+	if (!(await until(() => said("bravo").includes("recursion suppressed")))) throw new Error("the check has not answered");
 	rig.r.setOnline(false);
 }, 300_000);
 afterAll(() => rig?.close());

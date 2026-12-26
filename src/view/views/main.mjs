@@ -544,6 +544,7 @@ export function render(host, ctx, mount) {
 		const recursionToggle = ui.toggle({ label: t("recursionToggle"), checked: draft.recursion, onChange: (v) => { draft.recursion = v; scheduleWarnings(); } });
 		recursionToggle.dataset.testid = "views-editor-recursion";
 		const internalToggle = ui.toggle({ label: t("internalToggle"), checked: draft.internal, onChange: (v) => { draft.internal = v; scheduleWarnings(); } });
+		internalToggle.dataset.testid = "views-editor-internal";
 		const anyToggle = ui.toggle({ label: t("anySourceToggle"), checked: isAnySources(draft.sources), onChange: (v) => {
 			// `*` replaces the list's entries and the sources list is DISABLED while it is on (§16): shown, inert,
 			// through the primitive's own setDisabled (rummage#1210).
