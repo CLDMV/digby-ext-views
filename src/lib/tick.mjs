@@ -29,6 +29,9 @@ import { setStatus, snapshot, statusNow } from "./state.mjs";
 
 /** How long a fault holds the tick off before the next run retries (§6.3 step 5, §6.5). */
 export const BACKOFF_MS = 5000;
+/** A run open for longer than this is stuck (CLDMV/digby#140). It is not cut off or run a second time beside itself: a
+ * store that answers late must not meet a second run. */
+export const STUCK_MS = 60_000;
 
 /** A push failure, rethrown for the run's rejection handler. The real cause may be a frozen Error, a string or null
  * — a rejection is never mutated (the r2 review's should-fix) — so it rides here, and the handler keeps `dirty`
@@ -46,7 +49,7 @@ class PushFailure extends Error {
  *   `query` the store read (views' own partition), `apply` the record apply the seed writes through, `push` the
  *   server's `snapshot.set` (captured at activate), `readSetting` the captured settings reader (§3.3); `log` the
  *   failure line (default console.warn); `now` the clock (tests pin it)
- * @returns {{ run(): Promise, markDirty(): void, compile(): Promise<{ ok: boolean, version?: number }>, stop(): void, flags(): object }}
+ * @returns {{ run(): Promise, watch(): void, markDirty(): void, compile(): Promise<{ ok: boolean, version?: number }>, stop(): void, flags(): object }}
  *   — `run` always answers a promise (a skipped tick a resolved one)
  */
 export function createTick({ query, apply, push, readSetting, announceStatus = () => {}, announceCheck = () => {}, log = (message) => void (console.warn ?? console.error ?? console.log).call(console, `[digby-ext-views] ${message}`), now = () => Date.now() } = {}) {
@@ -62,6 +65,8 @@ export function createTick({ query, apply, push, readSetting, announceStatus = (
 	let backoffUntil = 0;
 	/** The in-flight run, or null. */
 	let inFlight = null;
+	/** When it began. It stays out of the status, which is announced on every change; only `stuck` goes in. */
+	let startedAt = 0;
 	/** The `compile` leaf's waiters: { want, resolve, reject } — resolved by the first pass that starts after their call. */
 	const waiters = [];
 	/** Set by `stop()` (deactivate): a run in flight neither seeds, swaps nor pushes past the check. */
@@ -141,7 +146,7 @@ export function createTick({ query, apply, push, readSetting, announceStatus = (
 			finished = true;
 			return out;
 		} finally {
-			writeStatus({ ...statusNow(), dirty, seedPending, pushPending, ...(finished ? { lastFault: null } : {}) });
+			writeStatus({ ...statusNow(), dirty, seedPending, pushPending, stuck: null, ...(finished ? { lastFault: null } : {}) });
 			if (!stopped && (ranDirty || !finished)) announceCheck(); // §8.2: after a dirty pass or a fault, never after an idle tick
 		}
 	}
@@ -167,6 +172,7 @@ export function createTick({ query, apply, push, readSetting, announceStatus = (
 			if (stopped) return Promise.resolve();
 			if (backoffUntil && now() < backoffUntil) return Promise.resolve();
 			const seq = seqCounter + 1; // the sequence the pass about to start will take
+			startedAt = now();
 			// catch-exempt: the tick's rejection handler (§9.3, exemption 1) — a fault (a rejected read, a refused seed, a failed push) keeps the last good snapshot serving, re-marks dirty, records the fault and sets the 5 s backoff.
 			inFlight = runPass().then(
 				(out) => {
@@ -188,6 +194,11 @@ export function createTick({ query, apply, push, readSetting, announceStatus = (
 			);
 			return inFlight;
 		},
+		/** Says once that the run in progress is stuck (CLDMV/digby#140). It has a scheduler job of its own: the
+		 * scheduler skips a job whose run has not ended, so `run` is not called again while it hangs. */
+		watch() {
+			if (inFlight && now() - startedAt > STUCK_MS) writeStatus({ ...statusNow(), stuck: { since: new Date(startedAt).toISOString() } });
+		},
 		/** The data:changed mark — the listener filters the frame's type; this just stamps the flag. */
 		markDirty() {
 			dirty = true;
@@ -207,7 +218,7 @@ export function createTick({ query, apply, push, readSetting, announceStatus = (
 		/** Deactivate's stop (the V4a review's must-fix 3): no run past this seeds, swaps or pushes, and pending
 		 * `compile()` waiters reject — no run will ever fire again to settle them. */
 		stop() {
-			sync(); // the last write: nothing is written once `stopped` is set
+			writeStatus({ ...statusNow(), dirty, seedPending, pushPending, stuck: null }); // the last write: nothing is written once `stopped` is set
 			stopped = true;
 			for (const w of waiters.splice(0)) w.reject(new Error("views: the compile tick was stopped before the pass ran"));
 		},

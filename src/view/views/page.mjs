@@ -11,6 +11,7 @@
  * runs it directly and the page's wiring only renders what it answers.
  */
 
+import { stuckReason } from "../../lib/findings.mjs";
 import { fieldFault, hasOrder, listOf, nextOrder, orderedViews, shownDescription } from "../../lib/limits.mjs";
 import { isDefaultView } from "../../lib/names.mjs";
 
@@ -87,9 +88,10 @@ export function defaultWrite(defaultRow, view) {
 	return { op: "create", fields: { view } };
 }
 
-/** The two notices the header shows (§16): the classifier's last fault, and a push the server has not received. */
+/** The notices the header shows (§16): the classifier's last fault, a push the server has not received, and why a
+ * stuck run matters (`stuckReason`), which is shown instead of the other two. */
 export function noticeState(status) {
-	return { fault: !!status?.lastFault && !status.lastFault.push, push: !!status?.push && status.push.ok === false };
+	return { fault: !!status?.lastFault && !status.lastFault.push, push: !!status?.push && status.push.ok === false, stuck: stuckReason(status) ?? undefined };
 }
 
 /**

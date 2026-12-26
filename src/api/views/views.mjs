@@ -37,11 +37,14 @@ const TICK_MS = 250;
 /** The scheduler job names — the harness fires them by name, and `deactivate` cancels both. */
 const BOOT_JOB = "digby-ext-views.compile.boot";
 const CHANGED_JOB = "digby-ext-views.compile.changed";
+const WATCH_JOB = "digby-ext-views.compile.watch";
+const WATCH_MS = 1000;
 
-/** This activation's teardown: the two subscriptions, this activation's two scheduler jobs, and the tick. */
+/** This activation's teardown: the two subscriptions, this activation's scheduler jobs, and the tick. */
 const _offs = [];
 let _bootJob = null;
 let _changedJob = null;
+let _watchJob = null;
 let _tick = null;
 
 export const name = "views";
@@ -107,6 +110,7 @@ export function activate(context) {
 
 	_changedJob = schedulerEvery(TICK_MS, tickState.run, { name: CHANGED_JOB });
 	_bootJob = schedulerOnce(0, tickState.run, { name: BOOT_JOB });
+	_watchJob = schedulerEvery(WATCH_MS, tickState.watch, { name: WATCH_JOB });
 
 	// The subscription is on the EXT-HOST BUS — `context.events.on` — because that is the bus the record apply's
 	// `data:changed` goes out on. The listener only marks the tick dirty for this package's own record types. A
@@ -130,7 +134,7 @@ export function activate(context) {
 }
 
 export function deactivate() {
-	// Tear down anything not auto-disposed: the two subscriptions and this activation's two jobs (the host
+	// Tear down anything not auto-disposed: the two subscriptions and this activation's three jobs (the host
 	// scheduler is shared across extensions — its jobs are not cancelled at an extension's deactivate, only at host
 	// shutdown), and the tick itself: no run past this seeds, swaps or pushes, and a pending `compile()` waiter
 	// rejects (the V4a review's must-fix 3) — the slot is cleared with it.
@@ -139,6 +143,8 @@ export function deactivate() {
 	_bootJob = null;
 	_changedJob?.cancel();
 	_changedJob = null;
+	_watchJob?.cancel();
+	_watchJob = null;
 	_tick?.stop();
 	_tick = null;
 	setTick(null);

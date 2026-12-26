@@ -21,6 +21,8 @@
 		noViews: "No views yet — add the first one.",
 		lastFaultNotice: "The classifier was not rebuilt: the previous one is still serving.",
 		pushNotice: "The server has not received the latest views yet.",
+		stuckNotice: "Changes to the views aren't taken over at the moment. Digby goes on answering with the last ones. If this stays, restart Views or Digby.",
+		stuckStartNotice: "Digby is still loading the views and doesn't answer any names yet. If this stays, restart Views or Digby.",
 		statusUnavailable: "Status unavailable.",
 		checkUnavailable: "The warnings could not be read — the counts and badges may be out of date.",
 		paintFailed: "Part of this page could not be drawn.",
@@ -52,16 +54,22 @@
 		finding: {
 			push: {
 				page: {
+					stuck: "Changes to who sees what aren't taken over at the moment: Digby is still busy with an earlier one. It goes on answering with the last ones.",
+					stuckStart: "Digby is still busy loading the rules about who sees what, so it doesn't answer any names yet.",
 					start: "Digby couldn't load the rules about who sees what, so it doesn't answer any names. {error}",
 					compile: "The last change to who sees what couldn't be read or built. The state before it still applies. {error}",
 					push: "The DNS server didn't take the last change to who sees what. The state before it still applies. {error}"
 				},
 				message: {
+					stuck: "Changes to who sees what aren't taken over at the moment. Digby goes on answering with the last ones.",
+					stuckStart: "Digby is still loading the rules about who sees what. It doesn't answer any names yet.",
 					start: "Digby couldn't load the rules about who sees what. It doesn't answer any names.",
 					compile: "The last change to who sees what wasn't taken over. The state before it still applies.",
 					push: "The last change to who sees what wasn't taken over. The state before it still applies."
 				},
 				steps: {
+					stuck: "If this doesn't go away by itself, restart Views or Digby.",
+					stuckStart: "If this doesn't go away by itself, restart Views or Digby.",
 					start: "Open the Views page and check the views and their warnings. Digby tries again by itself every few seconds.",
 					compile: "Open the Views page and check the last change. Digby tries again by itself every few seconds.",
 					push: "Open the Views page and check the last change. Digby tries again by itself every few seconds."

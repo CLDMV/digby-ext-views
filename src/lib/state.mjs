@@ -42,6 +42,7 @@ function initialStatus() {
 		views: 0,
 		warnings: [],
 		lastFault: null,
+		stuck: null,
 		push: null,
 		served: null,
 		skipped: [],
@@ -111,7 +112,7 @@ export function setSnapshot(next) {
  * @returns {object}
  */
 export function statusNow() {
-	return { ...status, warnings: [...status.warnings], skipped: status.skipped.map((entry) => ({ ...entry })), lastFault: status.lastFault ? { ...status.lastFault } : null, push: status.push ? { ...status.push } : null };
+	return { ...status, warnings: [...status.warnings], skipped: status.skipped.map((entry) => ({ ...entry })), lastFault: status.lastFault ? { ...status.lastFault } : null, stuck: status.stuck ? { ...status.stuck } : null, push: status.push ? { ...status.push } : null };
 }
 
 /**

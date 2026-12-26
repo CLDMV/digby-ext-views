@@ -15,7 +15,7 @@
 
 /**
  * @fileoverview What views tells the health page is wrong with it (CLDMV/digby#18): `views.push` while the tick's last
- * run failed, `views.skipped` for each stored view a compile left out. Two pure functions: no clock, no store, no `self`.
+ * run failed or its run in progress is stuck, `views.skipped` for each stored view a compile left out. Two pure functions: no clock, no store, no `self`.
  */
 
 import { shownText } from "./limits.mjs";
@@ -52,6 +52,17 @@ export function skippedOf(before, warnings, rows, at) {
 }
 
 /**
+ * Why a run that does not end matters, or null while none is stuck (the tick says when one is, CLDMV/digby#140). The
+ * health finding and the page's notice both ask here.
+ * @param {object|null} status - `statusNow()`'s answer
+ * @returns {"stuck"|"stuckStart"|null} `stuckStart` while the server has no views at all
+ */
+export function stuckReason(status) {
+	if (!status?.stuck) return null;
+	return status.served === null ? "stuckStart" : "stuck";
+}
+
+/**
  * The findings of a status, as health reads them.
  * @param {object} status - `statusNow()`'s answer
  * @returns {object[]} new objects every call
@@ -59,7 +70,11 @@ export function skippedOf(before, warnings, rows, at) {
 export function findingsOf(status) {
 	const list = [];
 	const fault = status.lastFault;
-	if (fault) {
+	const stuck = stuckReason(status);
+	// One `views.push`: the run that hangs comes before a failure of an earlier one, as nothing moves until it ends.
+	if (stuck) {
+		list.push({ code: "views.push", subject: "views", weight: stuck === "stuckStart" ? "outage" : "risk", since: status.stuck.since, reason: stuck, values: {}, link: "views" });
+	} else if (fault) {
 		// Until the server has taken a version it has no views at all, and answers every question with an error.
 		const none = status.served === null;
 		list.push({
