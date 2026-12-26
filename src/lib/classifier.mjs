@@ -27,7 +27,7 @@
 
 import { contains, key, parseCidr, parseClient } from "./cidr.mjs";
 import { ViewError } from "./errors.mjs";
-import { compareViews, isAnySources } from "./limits.mjs";
+import { compareViews, isAnySources, listOf } from "./limits.mjs";
 
 /** The build's warning messages (§4.8, §15.2's `{ code, …, message }` shape). */
 const MESSAGE = {
@@ -46,14 +46,15 @@ const EMPTY = Object.freeze([]);
 
 /**
  * `entryCount(v)` (§4.3): `s × max(1, l)` — `s` is 2 for a `["*"]` list, else the source count (0 when empty); `l`
- * is the listener count. The 65,536-entry budget (VR-20) counts these.
+ * is the listener count. The 65,536-entry budget (VR-20) counts these. A stored list that is not one counts as empty
+ * (CLDMV/digby#154): a write adds up every stored view, damaged ones too.
  * @param {{ match?: { sources?: string[], listeners?: string[] } }} v
  * @returns {number}
  */
 export function entryCount(v) {
-	const sources = v?.match?.sources ?? [];
+	const sources = listOf(v?.match?.sources);
 	const s = isAnySources(sources) ? 2 : sources.length;
-	const l = v?.match?.listeners?.length ?? 0;
+	const l = listOf(v?.match?.listeners).length;
 	return s * Math.max(1, l);
 }
 
