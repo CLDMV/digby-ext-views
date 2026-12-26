@@ -174,10 +174,19 @@ describe("views.leaving (P20k)", () => {
 		expect(await leaving({ type: "view", op: "create", id: UUID.TB().toString(), fields: { name: "other", order: 1, match: { sources: ["10.0.10.0/24"], listeners: ["unused"], networks: [] } } })).toEqual([]);
 	});
 
-	it("B9 gives a refusal its code, and says when it can't judge", async () => {
-		await expect(t.api.views.leaving(update({ order: -1 }))).rejects.toMatchObject({ code: "BAD_ORDER" });
+	it("B9 gives a refusal its code, says when it can't judge, and puts no device's address in either", async () => {
+		/** The code of the refusal, once its whole text is seen to hold neither device. */
+		const refusal = async (change) => {
+			const err = await t.api.views.leaving(change).then(
+				() => ({ code: "answered" }),
+				(failed) => failed
+			);
+			expect(`${err.message} ${JSON.stringify(err)}`).not.toMatch(/10\.0\.10\.[12](?!\d|\/)/);
+			return err.code;
+		};
+		expect(await refusal(update({ order: -1 }))).toBe("BAD_ORDER");
 		for (const change of [undefined, setting("other", 1), update({ order: 2 }, UUID.TB().toString())]) {
-			await expect(t.api.views.leaving(change)).rejects.toMatchObject({ code: "BAD_VIEW" });
+			expect(await refusal(change)).toBe("BAD_VIEW");
 		}
 	});
 
