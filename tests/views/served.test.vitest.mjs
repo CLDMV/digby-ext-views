@@ -179,6 +179,25 @@ describe("asking the server (CLDMV/digby#159)", () => {
 		expect(statusNow().lastFault).not.toBeNull();
 	});
 
+	it("a hung run stays reported while its failure waits for the answer", async () => {
+		const { tick, control } = rig();
+		control.readGate = gate();
+		const run = tick.run();
+		control.clock += STUCK_MS + 1;
+		await tick.watch();
+		expect(found()).toEqual([{ reason: "stuck-start", weight: "outage" }]);
+		control.askGate = gate();
+		control.asked = gate();
+		control.failRead = true;
+		control.readGate.open();
+		await control.asked.wait;
+		expect(found()).toEqual([{ reason: "stuck-start", weight: "outage" }]);
+		control.askGate.open();
+		await run;
+		expect(statusNow().stuck).toBeNull();
+		expect(found()).toEqual([{ reason: "start", weight: "outage" }]);
+	});
+
 	it("an answer older than a push is dropped", async () => {
 		const { tick, control, change } = rig();
 		control.failRead = true;
