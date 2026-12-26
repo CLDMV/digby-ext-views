@@ -15,7 +15,7 @@
 
 /**
  * @fileoverview `views.leaving`, composed with the real server (CLDMV/digby#113): a planned change is judged before it is
- * written, by the server's own list of who asks. Rows B1 to B11 of the brief.
+ * written, by the server's own list of who asks. Rows B1 to B11 of the brief, and C11: who may run the command.
  */
 
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -199,8 +199,19 @@ describe("views.leaving (P20k)", () => {
 		}
 	});
 
-	it("has no command, so no person or page reaches it", async () => {
-		await expect(t.as(ANN).invoke("views.leaving", update(sources("10.0.20.0/24")))).rejects.toThrow();
+	it("C11 answers the command to an administrator, a read-only one too, and names no address to anybody else", async () => {
+		const change = update(sources("10.0.20.0/24"));
+		for (const who of [ANN, { ...ANN, readOnly: true }]) {
+			expect((await t.as(who).invoke("views.leaving", change)).map((entry) => entry.address), JSON.stringify(who)).toEqual(["10.0.10.1"]);
+		}
+		for (const who of [{ sub: "p_bo", email: "bo@example.com", deviceId: "d_bo", isAdmin: false, roles: [] }, null]) {
+			const err = await t.as(who).invoke("views.leaving", change).then(
+				() => ({ code: "answered" }),
+				(failed) => failed
+			);
+			expect(err.code, JSON.stringify(who)).toBe("PERMISSION_DENIED");
+			expect(`${err.message} ${JSON.stringify(err)}`).not.toMatch(/10\.0\.10\.[12](?!\d|\/)/);
+		}
 	});
 
 	it("is not another extension's", async () => {
