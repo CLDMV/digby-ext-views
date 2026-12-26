@@ -70,6 +70,7 @@ export function render(host, ctx, mount) {
 	let privateRanges = [];
 	let status = null;
 	let checkWarnings = []; // views.check's answer, for the list's badges and warning counts
+	let stoppedBy = null; // the id of the view a refused move's notice names
 	let checkForwards = null; // and its forward zones, for the editor
 	let defaultPendingId = null; // the first create's minted id, until the watch confirms the singleton (the race fix)
 	let editorRefs = null;
@@ -418,7 +419,6 @@ export function render(host, ctx, mount) {
 	// (reorderWrites); the primitive reads the row's live place from the DOM at event time (rummage#1236), so
 	// `to.index` is the true target and the primitive announces the move.
 	// Says why a move is not made, when one is not; nothing is sent then, so the list keeps its order.
-	let stoppedBy = null; // the id of the view the notice names
 	const blockedMove = (key, toIndex) => {
 		const blocker = moveBlocker(rows, reorderWrites(rows, key, toIndex));
 		if (blocker === null) return false;
