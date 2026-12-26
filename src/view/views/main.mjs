@@ -28,8 +28,8 @@
  * `query`s before it `watch`es, and every watch rides `mount.subscriptions` (CLDMV/rummage#277). The editor is the
  * sheet's record pattern (`view` + `edit`, `recordId` for the banner); the default picker's `select` is built once
  * and updated with `setOptions`/`setValue`; the stateless lists rebuild inside held containers; the page patches in
- * place — the sortable's row content Nodes are cached by id:rowVersion and warning hash, so a data change re-parents
- * them instead of redrawing (the redraw guard). The delete dialog is NOT here — V5b brings it; nothing on this page
+ * place — the sortable's row content Nodes are cached by id:rowVersion and what each row draws, so an unchanged row is re-parented
+ * instead of redrawn (the redraw guard). The delete dialog is NOT here — V5b brings it; nothing on this page
  * deletes. The inline validation imports `names.mjs`, `cidr.mjs` and the host-free `check.mjs` through literal /src/
  * paths — never `rules.mjs` (§2.5).
  */
