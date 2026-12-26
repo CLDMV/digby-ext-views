@@ -57,7 +57,7 @@ describe("the check's forwards", () => {
 
 	it("say of a view held back that it is held back", () => {
 		const out = check([entry("lan", "example.net.")], [view("lan", { sources: ["*"] })]);
-		expect(out.warnings).toContainEqual({ code: "FORWARD_VIEW_NO_RECURSION", view: "lan", zone: "example.net.", reason: "HELD", message: 'zone "example.net." forwards for view "lan" and recursion is switched on, but Digby holds it back: the view isn\'t limited to private clients, and recursion for the internet is switched off' });
+		expect(out.warnings).toContainEqual({ code: "FORWARD_VIEW_NO_RECURSION", view: "lan", zone: "example.net.", reason: "HELD", message: 'zone "example.net." forwards for view "lan" and recursion is switched on, but Digby holds it back: recursion for the internet is switched off, and this view counts as open to it' });
 	});
 });
 
@@ -79,6 +79,12 @@ describe("the editor, before the save", () => {
 
 	it("says a view not marked internal is held back, however narrow its sources", () => {
 		expect(live({ internal: false })).toEqual(held);
+	});
+
+	it("says the default view, and a view with a wide range outside the private ones, is held back although marked internal", () => {
+		expect(live({ defaultRow: { key: "default", view: "lan" } })).toEqual(held);
+		expect(live({ defaultRow: { key: "default", view: "lan" }, publicRecursion: true })).toEqual([]);
+		expect(live({ sources: ["2001:db8::/32"] })).toEqual(held);
 	});
 
 	it("judges a new view by the name typed", () => {
