@@ -5,7 +5,7 @@
 
 /**
  * @fileoverview The editor warns of a forward zone before the save (CLDMV/digby#146): the composed page with zones.
- * `bravo` is internal, recurses and is served, and two zones forward for it; `open` recurses for every address and was stored while the public
+ * `bravo` is internal, recurses and is served, and two zones forward for it; `carol` is served too and has none; `open` recurses for every address and was stored while the public
  * switch was on, so it is held back. The rows are one story.
  */
 
@@ -36,6 +36,9 @@ beforeAll(async () => {
 			const answer = await apply({ recordType: "view", op: "create", id: UUID.TB().toString(), fields: { name: "open", order: 50, match: { sources: ["*"], listeners: [], networks: [] }, recursion: true, internal: false, description: null } });
 			if (answer.status !== "applied") throw new Error(`the view open was not created: ${JSON.stringify(answer)}`);
 			await t.storage.settings.set("digby.views", "publicRecursion", false);
+			const carol = (await t.api.views.list()).views.find((row) => row.name === "carol");
+			const served = await apply({ recordType: "view", op: "update", id: carol.id, fields: { internal: true, recursion: true } });
+			if (served.status !== "applied") throw new Error(`the view carol was not made to recurse: ${JSON.stringify(served)}`);
 			await forward(t, "example.net.", "bravo");
 			await forward(t, "example.org.", "bravo");
 			await forward(t, "example.com.", "open");
@@ -95,7 +98,9 @@ describe("a forward zone in the editor", () => {
 		input.dispatchEvent(new window.Event("input", { bubbles: true }));
 		sheetOpen().querySelector(".hui-sheet__save").click();
 		await until(() => !sheetOpen());
+		expect(sheetOpen()).toBeFalsy();
 		await until(() => rig.rows("view").some((row) => row.description === "for guests"));
+		expect(rig.rows("view").some((row) => row.description === "for guests")).toBe(true);
 		await rig.r.catchUp();
 		await open("open");
 		await until(() => shown().includes(HELD));
@@ -107,6 +112,8 @@ describe("a forward zone in the editor", () => {
 		expect(zones(shown())).toEqual([]);
 		await forward(rig.t, "lab.example.net.", "carol");
 		await rig.r.catchUp();
+		// with recursion on there is no warning of the server's to read the zone from
+		recursion();
 		await until(() => shown().includes(OFF));
 		expect(shown()).toContain('"lab.example.net."');
 	});

@@ -109,6 +109,6 @@ describe("which forward zones the editor knows", () => {
 describe("the text of a view held back", () => {
 	it("has its own key", () => {
 		const bundle = readFileSync(fileURLToPath(new URL("../../i18n/en-us.jsonv", import.meta.url)), "utf8");
-		expect(bundle).toMatch(/^\s*"FORWARD_VIEW_NO_RECURSION\.HELD": ".*holds it back.*"$/m);
+		expect(bundle).toMatch(/^\s*"FORWARD_VIEW_NO_RECURSION\.HELD": ".*holds it back.*",?$/m);
 	});
 });
