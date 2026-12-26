@@ -36,6 +36,7 @@ function applied(state, change) {
 	const { type, op, id, fields, name, value } = change;
 	if (type === "setting") {
 		if (!SETTINGS.includes(name) || value === undefined) unjudged(`a setting is one of ${SETTINGS.join(", ")}, with a value`);
+		if (name === "publicRecursion" && typeof value !== "boolean") unjudged("publicRecursion is true or false");
 		return { ...state, [name]: value };
 	}
 	if (type !== "view" && type !== "view-default") unjudged(`type is "view", "view-default" or "setting", got ${JSON.stringify(type)}`);
@@ -43,6 +44,7 @@ function applied(state, change) {
 	const held = type === "view" ? state.rows : state.defaultRow ? [state.defaultRow] : [];
 	const current = op === "create" ? null : held.find((row) => typeof id === "string" && row.id === id);
 	if (current === undefined) unjudged(`no stored ${type} has the id ${JSON.stringify(id)}`);
+	if (op === "create" && id !== undefined && held.some((row) => row.id === id)) unjudged(`a ${type} with the id ${JSON.stringify(id)} is stored already`);
 	if (op !== "delete" && !isObject(fields)) unjudged("fields is an object");
 
 	if (type === "view-default") {

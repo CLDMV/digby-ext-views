@@ -82,7 +82,8 @@ describe("withChange", () => {
 		expect(made.rows.at(-1)).toEqual({ ...view("guest", { sources: ["10.0.20.0/24"] }), order: made.rows.at(-1).order });
 		expect(made.rows.at(-1).order).toBeGreaterThan(100);
 		expect(withChange(held, { type: "view", op: "delete", id: "id-home" }).rows.map((row) => row.name)).toEqual(["public"]);
-		expect(withChange(held, { type: "view-default", op: "update", id: "id-default", fields: { view: "home" } }).defaultRow).toEqual({ id: "id-default", key: "default", view: "home" });
+		// `home` serves recursion, so it can be the default only while the switch is on
+		expect(withChange({ ...held, publicRecursion: true }, { type: "view-default", op: "update", id: "id-default", fields: { view: "home" } }).defaultRow).toEqual({ id: "id-default", key: "default", view: "home" });
 		expect(withChange(held, { type: "setting", name: "privateRanges", value: ["10.0.10.0/24"] }).privateRanges).toEqual(["10.0.10.0/24"]);
 		expect(withChange(held, { type: "setting", name: "publicRecursion", value: true }).publicRecursion).toBe(true);
 		expect(held).toEqual(before);
@@ -100,7 +101,7 @@ describe("withChange", () => {
 	});
 
 	it("B9 refuses with the rule's own code what the save would refuse", async () => {
-		expect(await codeOf(update({ order: -1 }))).toEqual({ code: "BAD_ORDER", field: null });
+		expect(await codeOf(update({ order: -1 }))).toEqual({ code: "BAD_ORDER", field: "order" });
 		expect(await codeOf(update({ internal: false }))).toEqual({ code: "PUBLIC_RECURSION_OFF", field: "recursion" });
 		expect(await codeOf({ type: "view-default", op: "delete", id: "id-default" })).toEqual({ code: "DEFAULT_DELETE", field: "key" });
 		expect(await codeOf({ type: "view-default", op: "update", id: "id-default", fields: { view: "gone" } })).toEqual({ code: "VIEW_NOT_FOUND", field: "view" });
@@ -113,6 +114,8 @@ describe("withChange", () => {
 		["another op", { type: "view", op: "batch", id: "id-home" }],
 		["another setting", { type: "setting", name: "other", value: 1 }],
 		["a setting with no value", { type: "setting", name: "privateRanges" }],
+		["a switch that is neither on nor off", { type: "setting", name: "publicRecursion", value: "true" }],
+		["a create with a stored id", { type: "view", op: "create", id: "id-home", fields: { name: "guest" } }],
 		["an unknown id", update({ order: 2 }, "id-gone")],
 		["an unknown id of a delete", { type: "view", op: "delete", id: "id-gone" }],
 		["a delete with no id", { type: "view", op: "delete" }],
@@ -195,7 +198,8 @@ describe("checkViews and the classifier it builds", () => {
 			const { classify, warnings } = check.checkViews({ ...held, references: null });
 			const real = await compiled(held);
 			expect(warnings).toEqual(expect.arrayContaining(real.warnings));
-			for (let i = 0; i < (asked === 0 ? 1000 : 20); i++) {
+			const times = asked === 0 ? 1000 : 20;
+			for (let i = 0; i < times; i++) {
 				const client = address(random);
 				const listener = random() < 0.3 ? "lan" : null;
 				const got = classify(client, listener);

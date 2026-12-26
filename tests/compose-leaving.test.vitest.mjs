@@ -199,6 +199,10 @@ describe("views.leaving (P20k)", () => {
 		}
 	});
 
+	it("has no command, so no person or page reaches it", async () => {
+		await expect(t.as(ANN).invoke("views.leaving", update(sources("10.0.20.0/24")))).rejects.toThrow();
+	});
+
 	it("is not another extension's", async () => {
 		await expect(t.run(async () => self.views.leaving(update(sources("10.0.20.0/24"))))).rejects.toMatchObject({ code: "PERMISSION_DENIED" });
 	});

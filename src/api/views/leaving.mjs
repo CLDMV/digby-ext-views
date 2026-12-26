@@ -17,7 +17,10 @@
  * @fileoverview Slothlet leaf — exposed at `ext.<app>.views.leaving` (CLDMV/digby#113): which busy devices would stop counting as
  * inside if a planned change were saved. It builds the classifier of the stored views with the change, through the same steps as
  * `check`, and the server's leaf says who drops out. It writes nothing and leaves the current snapshot alone, so it has to be asked
- * before the write: after it, those devices are outside already. Not public: views' own.
+ * before the write: after it, those devices are outside already.
+ *
+ * No gate of its own: it is for this package's own use, not public and with no command. Its answer holds devices' addresses, so
+ * whatever puts it before a person or a page must first ask `self.host.admin.require("views.leaving")`.
  */
 
 import { self } from "@cldmv/rummage/runtime";

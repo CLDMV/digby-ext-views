@@ -46,7 +46,7 @@ Says which busy devices would stop counting as inside (in an internal view that 
 - `{ type: "view-default", op, id, fields }`
 - `{ type: "setting", name, value }`, where `name` is `privateRanges` or `publicRecursion`
 
-The answer is the server's (`server.askers.leaving`): a list of `{ address, listener, asked, before, after }`, at most 64, with `before` and `after` as `{ view, internal, recursion }`. A change the write rules refuse is refused with the same code. Anything else that can't be judged, an unknown `id` included, is `BAD_VIEW` on `change`; it is never answered with an empty list. It is views' own leaf: not public, and there is no command of it.
+The answer is the server's (`server.askers.leaving`): a list of `{ address, listener, asked, before, after }`, at most 64, with `before` and `after` as `{ view, internal, recursion }`. A change the write rules refuse is refused with the same code. Anything else that can't be judged, an unknown `id` included, is `BAD_VIEW` on `change`; it is never answered with an empty list. It is views' own leaf: not public, and there is no command of it. It has no gate of its own, and its answer holds devices' addresses, so anything that shows the answer to a person has to be for administrators only.
 
 ## Removing a view and zones (CLDMV/digby#94)
 
