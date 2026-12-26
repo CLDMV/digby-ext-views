@@ -44,7 +44,7 @@ Says which busy devices would stop counting as inside (in an internal view that 
 - `{ type: "view", op: "create" | "update", id, fields }`, judged by the rules of the write, so merged as the save would merge it
 - `{ type: "view", op: "delete", id }` (the rules for deleting are left to the write)
 - `{ type: "view-default", op, id, fields }`
-- `{ type: "setting", name, value }`, where `name` is `privateRanges` or `publicRecursion`
+- `{ type: "setting", name, value }`, where `name` is `privateRanges` or `publicRecursion`. Taking a stored value back (`null`) can't be judged: the app may have a default of its own, and the host tells it only while nothing is stored
 
 The answer is the server's (`server.askers.leaving`): a list of `{ address, listener, asked, before, after }`, at most 64, with `before` and `after` as `{ view, internal, recursion }`. A change the write rules refuse is refused with the same code. Anything else that can't be judged, an unknown `id` included, is `BAD_VIEW` on `change`; it is never answered with an empty list. It is views' own leaf: not public, and there is no command of it. It has no gate of its own, and its answer holds devices' addresses, so anything that shows the answer to a person has to be for administrators only.
 
