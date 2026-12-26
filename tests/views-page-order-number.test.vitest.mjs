@@ -12,8 +12,8 @@ import { UUID } from "@cldmv/rummage/uuid";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createViewsRig, keydown, names, rowOf, until } from "./helpers/views-rig.mjs";
 
-/** [name, the stored order] — the healthy one among them is listed third. */
-const ORDERS = [["below", -1], ["texted", "70"], ["sound", 10], ["halved", 70.5], ["over", 1_000_001]];
+/** [name, the stored order]. Each is a number and no two are the same: a text or a doubled one has the list renumbered without the fix too. */
+const ORDERS = [["below", -1], ["sound", 10], ["halved", 70.5], ["over", 1_000_001]];
 
 let rig;
 beforeAll(async () => {

@@ -88,7 +88,7 @@ export function effectiveRecursionOf(v, { publicRecursion, defaultName, privateT
 	return !isPublicRecursive(v, { defaultName, privateTable });
 }
 
-/** What a row counts as in the list: a damaged order as none, a damaged name as none. */
+/** Where a row is listed: by its order where that is a number, one that can't be used too (`hasOrder` says which can), else as 0; a damaged name as none. */
 const listed = (row) => ({ order: Number.isFinite(row?.order) ? row.order : 0, name: typeof row?.name === "string" ? row.name : "" });
 
 /**

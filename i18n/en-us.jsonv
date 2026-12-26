@@ -40,7 +40,7 @@
 		},
 		warnCountTooltip: "warnings from the check for this view",
 		damagedChange: "This view is left out: a stored setting can't be used. Change what can't be used, then save.",
-		damagedRepair: "This view is left out: a stored setting can't be used. Saving puts it right, with the values shown.",
+		damagedSave: "This view is left out: a stored setting can't be used. Saving sends the values shown in place of what can't be used.",
 		looseWarningOfView: "View “{view}”: {message}",
 		versionChip: "v{version}",
 		notice: {

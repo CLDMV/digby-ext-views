@@ -599,9 +599,9 @@ export function render(host, ctx, mount) {
 			const messages = [...field.name, ...field.sources, ...field.listeners].map((f) => t(`field.${f.code}`, f.params));
 			const live = editorWarnings(liveWarnings({ draft: refs.draft, rows, defaultRow, publicRecursion, privateRanges, existing: refs.existing, checked: checkWarnings }), refs.draft.name);
 			const current = refs.existing ? storedRow(refs) : null;
-			// whether a save as the editor stands leaves a row that can be used
-			const repair = current && !nameFault(current.name) && settingsFault(current).fault ? [t(settingsFault({ ...current, ...fieldsToSave(refs) }).fault ? "damagedChange" : "damagedRepair")] : [];
-			const lines = [...repair, ...messages, ...live.map((w) => t(`warning.${w.code}${w.reason ? `.${w.reason}` : ""}`, { view: w.view ?? refs.draft.name, ...w }))];
+			// what a save sends, and never that it will be taken: the server judges it by more than the settings
+			const damaged = current && !nameFault(current.name) && settingsFault(current).fault ? [t(settingsFault({ ...current, ...fieldsToSave(refs) }).fault ? "damagedChange" : "damagedSave")] : [];
+			const lines = [...damaged, ...messages, ...live.map((w) => t(`warning.${w.code}${w.reason ? `.${w.reason}` : ""}`, { view: w.view ?? refs.draft.name, ...w }))];
 			const text = lines.join(" ");
 			if (text !== warned) warnNotice.setText((warned = text));
 			warnNotice.setVisible(lines.length > 0);
