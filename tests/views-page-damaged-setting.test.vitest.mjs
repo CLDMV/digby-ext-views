@@ -1,0 +1,110 @@
+/**
+ *	@Project: @cldmv/digby-ext-views
+ *	@Filename: /tests/views-page-damaged-setting.test.vitest.mjs
+ */
+
+/**
+ * @fileoverview A view with a setting that can't be used is put right by saving it in the editor, untouched, and is
+ * served again (CLDMV/digby#148): the composed page over the real store. The damage is written into the store
+ * itself, which is the only way there is to get it.
+ */
+
+import { UUID } from "@cldmv/rummage/uuid";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { buttonOf, createViewsRig, part, rowOf, until } from "./helpers/views-rig.mjs";
+
+/** [name, what is damaged, what is stored after the save] */
+const CASES = [
+	["orderly", { order: "70" }, {}],
+	["netted", { match: { sources: ["10.0.50.2/32"], listeners: [], networks: ["x"] } }, { match: { sources: ["10.0.50.2/32"], listeners: [], networks: [] } }],
+	["recursive", { recursion: "yes" }, { recursion: false }],
+	["inner", { internal: 1 }, { internal: false }],
+	["moving", { transfers: true }, { transfers: false }],
+	["blocked", { blocking: "ads" }, { blocking: null }],
+	["described", { description: "a\u0007b" }, { description: "ab" }],
+	["both", { recursion: "yes", transfers: true }, { recursion: false, transfers: false }]
+];
+const ids = new Map();
+const address = (name) => `10.0.50.${[...ids.keys()].indexOf(name) + 1}`;
+
+let rig;
+/** Write fields into a stored row past every rule. */
+const damage = (t, id, fields) => {
+	const { data } = t.storage.raw.prepare(`SELECT data FROM store__records WHERE id = ?`).get(id);
+	t.storage.raw.prepare(`UPDATE store__records SET data = ? WHERE id = ?`).run(JSON.stringify({ ...JSON.parse(data), ...fields }), id);
+};
+beforeAll(async () => {
+	rig = await createViewsRig({
+		before: async ({ t, apply }) => {
+			for (const name of [...CASES.map(([n]) => n), "healthy", "later"]) {
+				const id = UUID.TB().toString();
+				ids.set(name, id);
+				const answer = await apply({ recordType: "view", op: "create", id, fields: { name, order: ids.size * 10 + 100, match: { sources: [`${address(name)}/32`], listeners: [], networks: [] }, recursion: false, internal: false, description: null } });
+				if (answer.status !== "applied") throw new Error(`the view ${name} was not created: ${JSON.stringify(answer)}`);
+			}
+			for (const [name, fields] of CASES) damage(t, ids.get(name), fields);
+		}
+	});
+	await until(() => rowOf(rig.page, "later"));
+}, 300_000);
+afterAll(() => rig?.close());
+
+const stored = (name) => rig.rows("view").find((row) => row.name === name);
+const shown = () => part(document, "views-editor-warnings")?.textContent ?? "";
+const served = async (name) => {
+	await rig.t.api.views.compile();
+	const snapshot = await rig.t.api.views.snapshot();
+	return snapshot.classify(address(name), null).view === name;
+};
+const open = async (name) => {
+	await until(() => !document.querySelector(".hui-sheet--open"));
+	buttonOf(rowOf(rig.page, name), "Edit").click();
+	const sheet = await until(() => document.querySelector(".hui-sheet--open"));
+	await until(() => part(document, "views-editor-name"));
+	return sheet;
+};
+const save = async (sheet) => {
+	sheet.querySelector(".hui-sheet__save").click();
+	await until(() => !document.querySelector(".hui-sheet--open"));
+	await rig.r.catchUp();
+};
+const REPAIR = "Saving puts it right";
+
+describe("saving a view with a setting that can't be used", () => {
+	it.each(CASES)("puts %s right", async (name, _damage, after) => {
+		expect(await served(name)).toBe(false);
+		const sheet = await open(name);
+		await until(() => shown().includes(REPAIR));
+		expect(shown()).toContain(REPAIR);
+		await save(sheet);
+		await until(() => Object.entries(after).every(([key, value]) => JSON.stringify(stored(name)[key]) === JSON.stringify(value)) && Number.isInteger(stored(name).order));
+		expect(stored(name)).toMatchObject(after);
+		expect(Number.isInteger(stored(name).order)).toBe(true);
+		expect(await served(name)).toBe(true);
+	});
+
+	it("writes nothing for a healthy view", async () => {
+		const before = stored("healthy");
+		const sheet = await open("healthy");
+		expect(shown()).not.toContain(REPAIR);
+		await save(sheet);
+		expect(rig.outbox()).toEqual([]);
+		expect(stored("healthy")).toEqual(before);
+	});
+
+	it("repairs a value damaged while the editor is open", async () => {
+		const sheet = await open("later");
+		damage(rig.t, ids.get("later"), { recursion: "yes" });
+		// An update over the API of another setting is accepted, and it brings the damaged row to the page.
+		const answer = await rig.apply({ recordType: "view", op: "update", id: ids.get("later"), fields: { description: "moved" } });
+		expect(answer.status).toBe("applied");
+		expect(await served("later")).toBe(false);
+		await rig.r.catchUp();
+		await until(() => shown().includes(REPAIR));
+		expect(shown()).toContain(REPAIR);
+		await save(sheet);
+		await until(() => stored("later").recursion === false);
+		expect(stored("later")).toMatchObject({ recursion: false, description: "moved" });
+		expect(await served("later")).toBe(true);
+	});
+});

@@ -25,7 +25,7 @@ import { answer } from "@cldmv/rummage/answer";
 import { ViewError } from "./errors.mjs";
 import { isBroad, parseCidr, parsePrivateTable } from "./cidr.mjs";
 import { isDefaultView, isNameTaken, isViewName, RESERVED_VIEW_NAME } from "./names.mjs";
-import { CONTROL_CHARS, effectiveRecursionOf, ENTRY_LIMIT, isAnyAddress, isAnySources, isPublicRecursive, LISTENER_LIMIT, nextOrder, normalizeStored, ORDER_MAX, SOURCE_LIMIT, storedSources, VIEW_LIMIT } from "./limits.mjs";
+import { effectiveRecursionOf, ENTRY_LIMIT, isAnyAddress, isAnySources, isPublicRecursive, nextOrder, normalizeStored, settingsFault, VIEW_LIMIT } from "./limits.mjs";
 import { entryCount } from "./classifier.mjs";
 
 // normalizeStored is the stored-row shape check the pass and check share (§6.4 step 3, §9.2): it lives in the
@@ -153,53 +153,11 @@ export function validateViewWrite(mutation, current, by, deps) {
 		if (fields.description === undefined) fields.description = null;
 	}
 
-	// VR-6 .. VR-18 on the merged shape.
-	if (fields.order !== undefined && (typeof fields.order !== "number" || !Number.isInteger(fields.order) || fields.order < 0 || fields.order > ORDER_MAX)) {
-		throw new ViewError("BAD_ORDER", `order is an integer 0..${ORDER_MAX}, got ${JSON.stringify(fields.order)}`, { field: "order" });
-	}
+	// VR-6 .. VR-18 on the merged shape: the rules a stored row is judged by (`limits.mjs`).
+	const { fault, sources } = settingsFault(fields, { partial: true });
+	if (fault) throw fault;
 	if (fields.order === 0) fields.order = 0; // -0 is stored as 0
-	const match = fields.match ?? {};
-	if (match === null || typeof match !== "object" || Array.isArray(match)) {
-		throw new ViewError("BAD_VIEW", "match is a plain object with sources, listeners and networks", { field: "match" });
-	}
-	for (const key of ["sources", "listeners", "networks"]) {
-		if (!Array.isArray(match[key])) {
-			throw new ViewError("BAD_VIEW", `match.${key} is an array`, { field: "match" });
-		}
-	}
-	if (match.networks.length > 0) {
-		throw new ViewError("NETWORKS_NOT_YET", "match.networks is slice 4 — it must be empty for now", { field: "match" });
-	}
-	const sources = storedSources(match.sources);
-	const listeners = match.listeners;
-	for (const listener of listeners) {
-		if (!isViewName(listener)) {
-			throw new ViewError("BAD_LISTENER", `a listener is a name per the view-name grammar — got ${JSON.stringify(listener)}`, { field: "match" });
-		}
-	}
-	if (new Set(listeners).size !== listeners.length) {
-		throw new ViewError("BAD_LISTENER", "a listener appears twice in one view", { field: "match" });
-	}
-	if (fields.recursion !== undefined && typeof fields.recursion !== "boolean") {
-		throw new ViewError("BAD_RECURSION", `recursion is a boolean, got ${JSON.stringify(fields.recursion)}`, { field: "recursion" });
-	}
-	if (fields.internal !== undefined && typeof fields.internal !== "boolean") {
-		throw new ViewError("BAD_INTERNAL", `internal is a boolean, got ${JSON.stringify(fields.internal)}`, { field: "internal" });
-	}
-	if (fields.transfers !== undefined && fields.transfers !== false) {
-		throw new ViewError("TRANSFERS_NOT_YET", "transfers is slice 1 — it must be false for now", { field: "transfers" });
-	}
-	if (fields.blocking !== undefined && fields.blocking !== null) {
-		throw new ViewError("BLOCKING_NOT_YET", "blocking is slice 1 — it must be null for now", { field: "blocking" });
-	}
-	if (fields.description !== undefined && fields.description !== null) {
-		if (typeof fields.description !== "string" || fields.description.length > 500 || CONTROL_CHARS.test(fields.description)) {
-			throw new ViewError("BAD_DESCRIPTION", "description is null, or at most 500 characters with no control character other than tab", { field: "description" });
-		}
-	}
-	if (sources.length > SOURCE_LIMIT || listeners.length > LISTENER_LIMIT) {
-		throw new ViewError("TOO_MANY", `at most ${SOURCE_LIMIT} sources and ${LISTENER_LIMIT} listeners per view`, { field: "match" });
-	}
+	const { listeners } = fields.match;
 
 	// VR-19: a create when 64 live views exist.
 	if (op === "create" && live.length >= VIEW_LIMIT) {

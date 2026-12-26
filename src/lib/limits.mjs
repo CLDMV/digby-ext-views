@@ -21,13 +21,15 @@
  * helper). Only `rules.mjs` imports `@cldmv/rummage/answer`.
  */
 
-import { isBroad, parseCidr } from "./cidr.mjs";
+import { isBroad, parseCidr, readCidr } from "./cidr.mjs";
 import { isViewName, RESERVED_VIEW_NAME } from "./names.mjs";
 import { ViewError } from "./errors.mjs";
 
 /** The limits (§4.3): 64 views, 1,024 sources and 32 listeners per view, 65,536 entries in total, order 0..1e6. */
 export const VIEW_LIMIT = 64;
 export const SOURCE_LIMIT = 1024;
+/** The longest description, in characters. */
+const DESCRIPTION_LIMIT = 500;
 export const LISTENER_LIMIT = 32;
 export const ENTRY_LIMIT = 65536;
 export const ORDER_MAX = 1_000_000;
@@ -149,6 +151,33 @@ export function nextOrder(rows) {
 	return Math.min(highest + 10, ORDER_MAX);
 }
 
+/** The source list, or the first rule it breaks. It never throws: `fieldFault` answers with what it finds. */
+function readSources(raw) {
+	let sources = ["*"];
+	if (!isAnySources(raw)) {
+		const canonical = [];
+		// Array.from: a hole in the list is an entry that does not parse
+		for (const source of Array.from(raw)) {
+			const range = source === "*" ? { canonical: "*" } : readCidr(source);
+			if (range instanceof ViewError) return { fault: range };
+			canonical.push(range.canonical);
+		}
+		// Exactly one 0.0.0.0/0 plus one ::/0 collapses to the token (§2.4). A doubled /0 of either family, or the v4
+		// /0 beside the mapped ::ffff:0:0/96 (which canonicalizes to the v4 /0), is NOT the pair: it falls through to
+		// the duplicate check, because collapsing it would widen the view into the other family.
+		if (!isZeroPair(canonical)) sources = canonical;
+	}
+	if (sources.includes("*") && sources.length > 1) {
+		return { fault: new ViewError("BAD_SOURCES", `"*" is the only source when present — it stands for both /0s`, { field: "match" }) };
+	}
+	const seen = new Set();
+	for (const source of sources) {
+		if (seen.has(source)) return { fault: new ViewError("DUPLICATE_SOURCE", `${source} appears twice in one view`, { field: "match" }) };
+		seen.add(source);
+	}
+	return { fault: null, sources };
+}
+
 /**
  * A view's source list as it is stored, for a write and for a stored row: "*" as written, everything else canonical,
  * the two /0s together as "*"; the duplicate check comes after.
@@ -157,24 +186,89 @@ export function nextOrder(rows) {
  * @throws {ViewError} an entry that does not parse, `*` beside anything, or a source twice
  */
 export function storedSources(raw) {
-	let sources = ["*"];
-	if (!isAnySources(raw)) {
-		// Array.from and not map: a hole in the list is an entry that does not parse
-		const canonical = Array.from(raw, (source) => (source === "*" ? "*" : parseCidr(source).canonical));
-		// Exactly one 0.0.0.0/0 plus one ::/0 collapses to the token (§2.4). A doubled /0 of either family, or the v4
-		// /0 beside the mapped ::ffff:0:0/96 (which canonicalizes to the v4 /0), is NOT the pair: it falls through to
-		// the duplicate check, because collapsing it would widen the view into the other family.
-		if (!isZeroPair(canonical)) sources = canonical;
-	}
-	if (sources.includes("*") && sources.length > 1) {
-		throw new ViewError("BAD_SOURCES", `"*" is the only source when present — it stands for both /0s`, { field: "match" });
-	}
-	const seen = new Set();
-	for (const source of sources) {
-		if (seen.has(source)) throw new ViewError("DUPLICATE_SOURCE", `${source} appears twice in one view`, { field: "match" });
-		seen.add(source);
-	}
+	const { fault, sources } = readSources(raw);
+	if (fault) throw fault;
 	return sources;
+}
+
+/** `match`: its first shape fault, else the stored sources and, apart from the shape, whether there are too many entries. */
+function readMatch(value) {
+	const match = value ?? {};
+	const bad = (code, message) => ({ fault: new ViewError(code, message, { field: "match" }) });
+	if (match === null || typeof match !== "object" || Array.isArray(match)) return bad("BAD_VIEW", "match is a plain object with sources, listeners and networks");
+	for (const key of ["sources", "listeners", "networks"]) {
+		if (!Array.isArray(match[key])) return bad("BAD_VIEW", `match.${key} is an array`);
+	}
+	if (match.networks.length > 0) return bad("NETWORKS_NOT_YET", "match.networks is slice 4 — it must be empty for now");
+	const { fault, sources } = readSources(match.sources);
+	if (fault) return { fault };
+	for (const listener of match.listeners) {
+		if (!isViewName(listener)) return bad("BAD_LISTENER", `a listener is a name per the view-name grammar — got ${JSON.stringify(listener)}`);
+	}
+	if (new Set(match.listeners).size !== match.listeners.length) return bad("BAD_LISTENER", "a listener appears twice in one view");
+	const over = sources.length > SOURCE_LIMIT || match.listeners.length > LISTENER_LIMIT;
+	return { fault: null, sources, limit: over ? bad("TOO_MANY", `at most ${SOURCE_LIMIT} sources and ${LISTENER_LIMIT} listeners per view`).fault : null };
+}
+
+/** The settings after the name, in the order their faults are reported. */
+const SETTINGS = ["order", "match", "recursion", "internal", "transfers", "blocking", "description"];
+
+const refused = (field, code, message) => new ViewError(code, message, { field });
+
+/** One rule per setting other than `match`. */
+const RULES = {
+	order: (value) => (value !== undefined && (typeof value !== "number" || !Number.isInteger(value) || value < 0 || value > ORDER_MAX) ? refused("order", "BAD_ORDER", `order is an integer 0..${ORDER_MAX}, got ${JSON.stringify(value)}`) : null),
+	recursion: (value) => (typeof value !== "boolean" ? refused("recursion", "BAD_RECURSION", `recursion is a boolean, got ${JSON.stringify(value)}`) : null),
+	internal: (value) => (typeof value !== "boolean" ? refused("internal", "BAD_INTERNAL", `internal is a boolean, got ${JSON.stringify(value)}`) : null),
+	transfers: (value) => (value !== undefined && value !== false ? refused("transfers", "TRANSFERS_NOT_YET", "transfers is slice 1 — it must be false for now") : null),
+	blocking: (value) => (value !== undefined && value !== null ? refused("blocking", "BLOCKING_NOT_YET", "blocking is slice 1 — it must be null for now") : null),
+	description: (value) =>
+		value !== undefined && value !== null && (typeof value !== "string" || value.length > DESCRIPTION_LIMIT || CONTROL_CHARS.test(value))
+			? refused("description", "BAD_DESCRIPTION", "description is null, or at most 500 characters with no control character other than tab")
+			: null
+};
+
+/**
+ * Why one stored setting of a view can't be used: the one answer for the write, for a stored row and for the editor.
+ * @param {"order"|"match"|"recursion"|"internal"|"transfers"|"blocking"|"description"} field
+ * @param {unknown} value
+ * @returns {ViewError|null}
+ */
+export function fieldFault(field, value) {
+	if (field !== "match") return RULES[field](value);
+	const read = readMatch(value);
+	return read.fault ?? read.limit;
+}
+
+/**
+ * The first fault among a view's settings, and its sources as they are stored when there is none. Too many sources
+ * or listeners is reported after every other setting.
+ * @param {object} values - a stored row, or the fields of a write
+ * @param {{ partial?: boolean }} [options] - `partial`: a write may leave a setting out (`match` is always judged)
+ * @returns {{ fault: ViewError|null, sources?: string[] }}
+ */
+export function settingsFault(values, { partial = false } = {}) {
+	let match = null;
+	for (const field of SETTINGS) {
+		if (field === "match") {
+			match = readMatch(values.match);
+			if (match.fault) return { fault: match.fault };
+		} else if (!partial || values[field] !== undefined) {
+			const fault = fieldFault(field, values[field]);
+			if (fault) return { fault };
+		}
+	}
+	return match.limit ? { fault: match.limit } : { fault: null, sources: match.sources };
+}
+
+/**
+ * What the editor shows for a stored description, and so what saving it stores: text the rule accepts.
+ * @param {unknown} value
+ * @returns {string}
+ */
+export function shownDescription(value) {
+	if (typeof value !== "string") return "";
+	return fieldFault("description", value) ? value.replace(new RegExp(CONTROL_CHARS, "g"), "").slice(0, DESCRIPTION_LIMIT) : value;
 }
 
 /**
@@ -192,40 +286,9 @@ export function normalizeStored(row) {
 	if (row.name === RESERVED_VIEW_NAME) {
 		throw new ViewError("RESERVED_NAME", `"all" is reserved — it is zones' all-variants key`, { field: "name" });
 	}
-	if (row.order !== undefined && (typeof row.order !== "number" || !Number.isInteger(row.order) || row.order < 0 || row.order > ORDER_MAX)) {
-		throw new ViewError("BAD_ORDER", `order is an integer 0..${ORDER_MAX}, got ${JSON.stringify(row.order)}`, { field: "order" });
-	}
-	const match = row.match ?? {};
-	if (match === null || typeof match !== "object" || Array.isArray(match)) {
-		throw new ViewError("BAD_VIEW", "match is a plain object with sources, listeners and networks", { field: "match" });
-	}
-	for (const key of ["sources", "listeners", "networks"]) {
-		if (!Array.isArray(match[key])) {
-			throw new ViewError("BAD_VIEW", `match.${key} is an array`, { field: "match" });
-		}
-	}
-	if (match.networks.length > 0) {
-		throw new ViewError("NETWORKS_NOT_YET", "match.networks is slice 4 — it must be empty for now", { field: "match" });
-	}
-	const sources = storedSources(match.sources);
-	for (const listener of match.listeners) {
-		if (!isViewName(listener)) throw new ViewError("BAD_LISTENER", `a listener is a name per the view-name grammar — got ${JSON.stringify(listener)}`, { field: "match" });
-	}
-	if (new Set(match.listeners).size !== match.listeners.length) {
-		throw new ViewError("BAD_LISTENER", "a listener appears twice in one view", { field: "match" });
-	}
-	if (typeof row.recursion !== "boolean") throw new ViewError("BAD_RECURSION", `recursion is a boolean, got ${JSON.stringify(row.recursion)}`, { field: "recursion" });
-	if (typeof row.internal !== "boolean") throw new ViewError("BAD_INTERNAL", `internal is a boolean, got ${JSON.stringify(row.internal)}`, { field: "internal" });
-	if (row.transfers !== undefined && row.transfers !== false) throw new ViewError("TRANSFERS_NOT_YET", "transfers is slice 1 — it must be false for now", { field: "transfers" });
-	if (row.blocking !== undefined && row.blocking !== null) throw new ViewError("BLOCKING_NOT_YET", "blocking is slice 1 — it must be null for now", { field: "blocking" });
-	if (row.description !== undefined && row.description !== null) {
-		if (typeof row.description !== "string" || row.description.length > 500 || CONTROL_CHARS.test(row.description)) {
-			throw new ViewError("BAD_DESCRIPTION", "description is null, or at most 500 characters with no control character other than tab", { field: "description" });
-		}
-	}
-	if (sources.length > SOURCE_LIMIT || match.listeners.length > LISTENER_LIMIT) {
-		throw new ViewError("TOO_MANY", `at most ${SOURCE_LIMIT} sources and ${LISTENER_LIMIT} listeners per view`, { field: "match" });
-	}
+	const { fault, sources } = settingsFault(row);
+	if (fault) throw fault;
+	const { match } = row;
 	return {
 		...row,
 		name: row.name,

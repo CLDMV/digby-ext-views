@@ -11,7 +11,7 @@
  * runs it directly and the page's wiring only renders what it answers.
  */
 
-import { orderedViews } from "../../lib/limits.mjs";
+import { fieldFault, nextOrder, orderedViews, shownDescription } from "../../lib/limits.mjs";
 import { isDefaultView } from "../../lib/names.mjs";
 
 /** The rows in display order: by `order`, then by name (§16's ordered list). */
@@ -45,34 +45,48 @@ export function reorderWrites(rows, key, toIndex) {
 
 /** The editor's draft from a stored row (null on create). */
 export function draftFromRow(row) {
+	const list = (value) => (Array.isArray(value) ? [...value] : []);
 	return {
 		name: row?.name ?? "",
-		description: row?.description ?? "",
-		sources: [...(row?.match?.sources ?? [])],
-		listeners: [...(row?.match?.listeners ?? [])],
+		description: shownDescription(row?.description),
+		sources: list(row?.match?.sources),
+		listeners: list(row?.match?.listeners),
 		recursion: row?.recursion === true,
 		internal: row?.internal === true
 	};
 }
 
-/** Only the fields the draft changed (the r2 review's should-fix: an update must not overwrite concurrent edits to
- * fields the person didn't touch). An empty description stores null. */
-export function changedFields(draft, row) {
+/**
+ * Only the fields the draft changed (the r2 review's should-fix: an update must not overwrite concurrent edits to
+ * fields the person didn't touch), and each field whose stored value can't be used, with what the editor shows
+ * (CLDMV/digby#148). An empty description stores null.
+ * @param {object} draft - the editor's draft
+ * @param {object} row - the row the editor was opened on
+ * @param {{ current?: object, rows?: object[] }} [now] - that row as it is stored now, and every listed row
+ * @returns {object}
+ */
+export function changedFields(draft, row, { current = row, rows = [current] } = {}) {
+	const unusable = (field) => fieldFault(field, current?.[field]) !== null;
 	const fields = {};
 	if ((row?.name ?? "") !== draft.name) fields.name = draft.name;
 	const description = draft.description === "" ? null : draft.description;
-	if ((row?.description ?? null) !== description) fields.description = description;
+	if (unusable("description") || (row?.description ?? null) !== description) fields.description = description;
 	const match = { networks: [], ...(row?.match ?? {}) };
 	const sources = [...draft.sources];
 	const listeners = [...draft.listeners];
 	const networks = [...(row?.match?.networks ?? [])];
 	// The networks are compared like the rest (the r2 review's nit: the old `.every` could never see a change —
 	// the page never edits them, so the only honest test is equality with the stored list).
-	if (JSON.stringify(match.sources ?? []) !== JSON.stringify(sources) || JSON.stringify(match.listeners ?? []) !== JSON.stringify(listeners) || JSON.stringify(match.networks ?? []) !== JSON.stringify(networks)) {
+	if (unusable("match")) {
+		fields.match = { networks: [], sources, listeners }; // the editor shows no networks
+	} else if (JSON.stringify(match.sources ?? []) !== JSON.stringify(sources) || JSON.stringify(match.listeners ?? []) !== JSON.stringify(listeners) || JSON.stringify(match.networks ?? []) !== JSON.stringify(networks)) {
 		fields.match = { networks, sources, listeners };
 	}
-	if ((row?.recursion === true) !== draft.recursion) fields.recursion = draft.recursion;
-	if ((row?.internal === true) !== draft.internal) fields.internal = draft.internal;
+	if (unusable("recursion") || (row?.recursion === true) !== draft.recursion) fields.recursion = draft.recursion;
+	if (unusable("internal") || (row?.internal === true) !== draft.internal) fields.internal = draft.internal;
+	if (unusable("order")) fields.order = nextOrder(rows);
+	if (unusable("transfers")) fields.transfers = false;
+	if (unusable("blocking")) fields.blocking = null;
 	return fields;
 }
 

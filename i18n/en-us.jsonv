@@ -39,6 +39,7 @@
 			"recursion-suppressed": "recursion suppressed"
 		},
 		warnCountTooltip: "warnings from the check for this view",
+		damagedRepair: "This view is left out: a stored setting can't be used. Saving puts it right, with the values shown.",
 		looseWarningOfView: "View “{view}”: {message}",
 		versionChip: "v{version}",
 		notice: {

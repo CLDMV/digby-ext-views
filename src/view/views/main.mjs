@@ -36,7 +36,7 @@
 
 import { orderedRows, reorderWrites, draftFromRow, changedFields, defaultWrite, noticeState, badgeCodes, warnCount, splitWarnings, listenerOptions, testerFields, editorWarnings } from "./page.mjs";
 import { validateDraft, liveWarnings } from "./warnings.mjs";
-import { isAnySources, numberedViews } from "../../lib/limits.mjs";
+import { isAnySources, numberedViews, settingsFault } from "../../lib/limits.mjs";
 import { isNameTaken } from "../../lib/names.mjs";
 
 /** How long a keystroke waits before the live warnings rebuild (§16). */
@@ -112,6 +112,7 @@ export function render(host, ctx, mount) {
 		paintLoose();
 		paintDefault(); // a view added later reaches the picker (the r2 review's Q5)
 		paintTester(); // and the tester's listener set may have changed with it
+		editorRefs?.recheck(); // an open editor says whether its row can be used
 	};
 	const applyDefault = (next) => {
 		defaultRow = Array.isArray(next) ? next[0] ?? null : null;
@@ -585,7 +586,9 @@ export function render(host, ctx, mount) {
 			const field = validateDraft(refs.draft, { name: !refs.existing, taken });
 			const messages = [...field.name, ...field.sources, ...field.listeners].map((f) => t(`field.${f.code}`, f.params));
 			const live = editorWarnings(liveWarnings({ draft: refs.draft, rows, defaultRow, publicRecursion, privateRanges, existing: refs.existing, checked: checkWarnings }), refs.draft.name);
-			const lines = [...messages, ...live.map((w) => t(`warning.${w.code}${w.reason ? `.${w.reason}` : ""}`, { view: w.view ?? refs.draft.name, ...w }))];
+			const current = refs.existing ? rows.find((r) => r.id === refs.row.id) ?? refs.row : null;
+			const repair = current && settingsFault(current).fault ? [t("damagedRepair")] : [];
+			const lines = [...repair, ...messages, ...live.map((w) => t(`warning.${w.code}${w.reason ? `.${w.reason}` : ""}`, { view: w.view ?? refs.draft.name, ...w }))];
 			const text = lines.join(" ");
 			if (text !== warned) warnNotice.setText((warned = text));
 			warnNotice.setVisible(lines.length > 0);
@@ -643,7 +646,8 @@ export function render(host, ctx, mount) {
 		// the reason (§9.3 kind 5's exclusions — the editor's save is not a page notice). A server refusal never
 		// reaches this promise (a facade write resolves on the local write) — the sheet's record banner shows it.
 		if (refs.existing) {
-			const fields = changedFields(refs.draft, refs.row); // only what changed — never a whole-row overwrite
+			// only what changed or can't be used — never a whole-row overwrite
+			const fields = changedFields(refs.draft, refs.row, { current: rows.find((r) => r.id === refs.row.id) ?? refs.row, rows });
 			if (Object.keys(fields).length > 0) await records.update(refs.row.id, fields);
 		} else {
 			await records.create({ name: refs.draft.name, description: refs.draft.description === "" ? null : refs.draft.description, match: { networks: [], sources: [...refs.draft.sources], listeners: [...refs.draft.listeners] }, recursion: refs.draft.recursion, internal: refs.draft.internal });

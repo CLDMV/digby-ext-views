@@ -173,7 +173,7 @@ export function formatIPv6(value) {
 }
 
 /** The parser's core: the parsed range, or the ViewError that says why the text is not one. */
-function readCidr(text) {
+export function readCidr(text) {
 	if (typeof text !== "string" || text.length === 0) {
 		return new ViewError("BAD_CIDR", `a source is a CIDR or an address, got ${JSON.stringify(text)}`, { field: "match" });
 	}
