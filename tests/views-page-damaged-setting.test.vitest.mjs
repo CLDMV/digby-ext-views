@@ -37,7 +37,7 @@ const damage = (t, id, fields) => {
 beforeAll(async () => {
 	rig = await createViewsRig({
 		before: async ({ t, apply }) => {
-			for (const name of [...CASES.map(([n]) => n), "healthy", "later", "unlisted", "doubled", "misnamed"]) {
+			for (const name of [...CASES.map(([n]) => n), "healthy", "later", "unlisted", "doubled", "misnamed", "widened"]) {
 				const id = UUID.TB().toString();
 				ids.set(name, id);
 				const answer = await apply({ recordType: "view", op: "create", id, fields: { name, order: ids.size * 10 + 100, match: { sources: [`${address(name)}/32`], listeners: [], networks: [] }, recursion: false, internal: false, description: null } });
@@ -45,6 +45,7 @@ beforeAll(async () => {
 			}
 			for (const [name, fields] of CASES) damage(t, ids.get(name), fields);
 			damage(t, ids.get("unlisted"), { match: { sources: "x", listeners: 5, networks: [] } });
+			damage(t, ids.get("widened"), { recursion: true }); // public recursion is off, so no write could turn it on
 			damage(t, ids.get("misnamed"), { name: "Misnamed", recursion: "yes" });
 			damage(t, ids.get("doubled"), { match: { sources: [`${address("doubled")}/32`, address("doubled")], listeners: [], networks: [] } });
 		}
@@ -72,15 +73,15 @@ const save = async (sheet) => {
 	await until(() => !document.querySelector(".hui-sheet--open"));
 	await rig.r.catchUp();
 };
-const REPAIR = "Saving puts it right";
+const SENDS = "Saving sends the values shown in place of what can't be used.";
 const CHANGE = "Change what can't be used";
 
 describe("saving a view with a setting that can't be used", () => {
 	it.each(CASES)("puts %s right", async (name, _damage, after) => {
 		expect(await served(name)).toBe(false);
 		const sheet = await open(name);
-		await until(() => shown().includes(REPAIR));
-		expect(shown()).toContain(REPAIR);
+		await until(() => shown().includes(SENDS));
+		expect(shown()).toContain(SENDS);
 		await save(sheet);
 		await until(() => Object.entries(after).every(([key, value]) => JSON.stringify(stored(name)[key]) === JSON.stringify(value)) && Number.isInteger(stored(name).order));
 		expect(stored(name)).toMatchObject(after);
@@ -95,25 +96,25 @@ describe("saving a view with a setting that can't be used", () => {
 		};
 		expect(await skipped()).toBe(true);
 		const sheet = await open("unlisted");
-		await until(() => shown().includes(REPAIR));
-		expect(shown()).toContain(REPAIR);
+		await until(() => shown().includes(SENDS));
+		expect(shown()).toContain(SENDS);
 		await save(sheet);
 		await until(() => Array.isArray(stored("unlisted").match.sources));
 		expect(stored("unlisted").match).toEqual({ sources: [], listeners: [], networks: [] });
 		expect(await skipped()).toBe(false);
 	});
 
-	it("does not promise a repair that the entries shown would not make", async () => {
+	it("says to change what is shown where that can't be used either", async () => {
 		const sheet = await open("doubled");
 		await until(() => shown().includes(CHANGE));
 		expect(shown()).toContain(CHANGE);
-		expect(shown()).not.toContain(REPAIR);
+		expect(shown()).not.toContain(SENDS);
 		sheet.close?.("api");
 	});
 
 	it("says nothing of saving where the name can't be used", async () => {
 		const sheet = await open("Misnamed");
-		expect(shown()).not.toContain(REPAIR);
+		expect(shown()).not.toContain(SENDS);
 		expect(shown()).not.toContain(CHANGE);
 		sheet.close?.("api");
 	});
@@ -121,10 +122,33 @@ describe("saving a view with a setting that can't be used", () => {
 	it("writes nothing for a healthy view", async () => {
 		const before = stored("healthy");
 		const sheet = await open("healthy");
-		expect(shown()).not.toContain(REPAIR);
+		expect(shown()).not.toContain(SENDS);
 		await save(sheet);
 		expect(rig.outbox()).toEqual([]);
 		expect(stored("healthy")).toEqual(before);
+	});
+
+	it("says only what is sent where the server refuses it, and the view stays left out", async () => {
+		const sheet = await open("widened");
+		damage(rig.t, ids.get("widened"), { recursion: "yes" });
+		const answer = await rig.apply({ recordType: "view", op: "update", id: ids.get("widened"), fields: { description: "moved" } });
+		expect(answer.status).toBe("applied");
+		await rig.r.catchUp();
+		await until(() => shown().includes(SENDS));
+		expect(shown()).toContain(SENDS);
+		expect(shown()).not.toContain(CHANGE);
+		// Saved offline, so that the list shows the save before the server has judged it.
+		const off = () => rowOf(rig.page, "widened").textContent.includes("recursion off");
+		expect(off()).toBe(true);
+		rig.r.setOnline(false);
+		sheet.querySelector(".hui-sheet__save").click();
+		await until(() => !off());
+		expect(off(), "recursion is sent as shown: on").toBe(false);
+		rig.r.setOnline(true);
+		await until(off);
+		expect(off(), "refused").toBe(true);
+		expect(stored("widened")).toMatchObject({ recursion: "yes", description: "moved" });
+		expect(await served("widened")).toBe(false);
 	});
 
 	it("repairs a value damaged while the editor is open", async () => {
@@ -135,8 +159,8 @@ describe("saving a view with a setting that can't be used", () => {
 		expect(answer.status).toBe("applied");
 		expect(await served("later")).toBe(false);
 		await rig.r.catchUp();
-		await until(() => shown().includes(REPAIR));
-		expect(shown()).toContain(REPAIR);
+		await until(() => shown().includes(SENDS));
+		expect(shown()).toContain(SENDS);
 		await save(sheet);
 		await until(() => stored("later").recursion === false);
 		expect(stored("later")).toMatchObject({ recursion: false, description: "moved" });
