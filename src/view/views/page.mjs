@@ -11,7 +11,7 @@
  * runs it directly and the page's wiring only renders what it answers.
  */
 
-import { fieldFault, listOf, nextOrder, orderedViews, shownDescription } from "../../lib/limits.mjs";
+import { fieldFault, hasOrder, listOf, nextOrder, orderedViews, shownDescription } from "../../lib/limits.mjs";
 import { isDefaultView } from "../../lib/names.mjs";
 
 /** The rows in display order: by `order`, then by name (§16's ordered list). */
@@ -22,7 +22,7 @@ export function orderedRows(rows) {
 /** The order writes a move needs (§16): the numbers the listed rows already hold, given out again by the new positions,
  * and ONLY the rows whose number changes. Every row the moved one passes is then written, so two moves that get in each
  * other's way write a common row, and the store can tell (CLDMV/rummage#1366); renumbering in 10s does not ensure that.
- * A list where two rows share a number, or a row has none, is renumbered 10, 20, 30, and every row still waiting for its
+ * A list where two rows share a number, or a row has none it can use, is renumbered 10, 20, 30, and every row still waiting for its
  * number (`numberedViews`) is written with it: left out, the server's number for it would not be the one the list was
  * renumbered around (CLDMV/digby#128). For the same reason a move that writes a waiting row writes every waiting one
  * listed before it: the server's number for that one is higher when another device added a view meanwhile. The from-row is found BY KEY — the
@@ -36,7 +36,7 @@ export function reorderWrites(rows, key, toIndex) {
 	if (fromIndex < 0) return [];
 	if (toIndex < 0 || toIndex >= ordered.length || toIndex === fromIndex) return [];
 	const held = ordered.map((row) => row.order); // ascending: the rows are listed by it
-	const usable = held.every(Number.isFinite) && new Set(held).size === held.length;
+	const usable = ordered.every(hasOrder) && new Set(held).size === held.length;
 	const numbers = usable ? held : held.map((_, i) => (i + 1) * 10);
 	ordered.splice(toIndex, 0, ...ordered.splice(fromIndex, 1));
 	const through = usable ? ordered.findLastIndex((row, i) => row.waiting && row.order !== numbers[i]) : ordered.length;

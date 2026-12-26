@@ -143,13 +143,23 @@ export function shownText(value, limit) {
 }
 
 /**
- * The `order` a new view gets: the highest stored order + 10 (10 when there are none), capped (§2.4). Saving gives it,
- * and the editor previews the new view with it.
+ * Whether a view holds an order that can be used (CLDMV/digby#150). A stored row may have none: that is no fault,
+ * but it is no number either.
+ * @param {object} row
+ * @returns {boolean}
+ */
+export function hasOrder(row) {
+	return row?.order !== undefined && fieldFault("order", row.order) === null;
+}
+
+/**
+ * The `order` a new view gets: the highest stored order that can be used + 10 (10 when there are none), capped (§2.4).
+ * Saving gives it, and the editor previews the new view with it.
  * @param {object[]} rows - the stored views
  * @returns {number}
  */
 export function nextOrder(rows) {
-	const highest = rows.reduce((max, row) => (typeof row?.order === "number" && Number.isInteger(row.order) && row.order > max ? row.order : max), 0);
+	const highest = rows.reduce((max, row) => (hasOrder(row) && row.order > max ? row.order : max), 0);
 	return Math.min(highest + 10, ORDER_MAX);
 }
 
