@@ -99,6 +99,8 @@ describe("views restarted alone, beside a server that has its views", () => {
 			await pending;
 		} finally {
 			off();
+			// a row that failed early must not leave the run held; a second answer does nothing
+			answer?.(new Error("the store gave up"));
 			vi.useRealTimers();
 		}
 	}, 120_000);
