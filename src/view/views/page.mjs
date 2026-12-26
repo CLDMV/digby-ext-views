@@ -12,7 +12,8 @@
  */
 
 import { stuckReason } from "../../lib/findings.mjs";
-import { fieldFault, hasOrder, listOf, nextOrder, orderedViews, shownDescription } from "../../lib/limits.mjs";
+import { fieldFault, hasOrder, listOf, nextOrder, orderedViews, orderWriteFault, shownDescription } from "../../lib/limits.mjs";
+import { viewCalled } from "../../lib/view-set.mjs";
 import { isDefaultView } from "../../lib/names.mjs";
 
 /** The rows in display order: by `order`, then by name (§16's ordered list). */
@@ -42,6 +43,19 @@ export function reorderWrites(rows, key, toIndex) {
 	ordered.splice(toIndex, 0, ...ordered.splice(fromIndex, 1));
 	const through = usable ? ordered.findLastIndex((row, i) => row.waiting && row.order !== numbers[i]) : ordered.length;
 	return ordered.flatMap((row, i) => (row.order === numbers[i] && !(row.waiting && i < through) ? [] : [{ id: row.id, order: numbers[i] }]));
+}
+
+/**
+ * The view that stops a move, in the words the check names it by, or null: the first listed one the move would write and
+ * the server would refuse (CLDMV/digby#156). Nothing is numbered around it.
+ * @param {object[]} rows - the listed rows
+ * @param {Array<{ id: string }>} writes - `reorderWrites`' answer
+ * @returns {string|null}
+ */
+export function moveBlocker(rows, writes) {
+	const written = new Set(writes.map((write) => write.id));
+	const blocker = orderedRows(rows).find((row) => written.has(row.id) && orderWriteFault(row));
+	return blocker ? viewCalled(blocker, rows) : null;
 }
 
 /** The editor's draft from a stored row (null on create). */

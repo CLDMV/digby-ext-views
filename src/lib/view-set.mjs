@@ -21,7 +21,7 @@ const SHOWN_LIMIT = 40;
  * @param {unknown[]} rows - every stored row, the damaged ones with them
  * @returns {string}
  */
-function viewCalled(view, rows) {
+export function viewCalled(view, rows) {
 	const place = orderedViews(rows).findIndex((row) => row === view || (typeof view?.id === "string" && row?.id === view.id)) + 1;
 	const name = shownText(view?.name, SHOWN_LIMIT);
 	if (name !== "") return `view "${name}" (number ${place} in the list)`;

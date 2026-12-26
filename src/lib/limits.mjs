@@ -334,6 +334,19 @@ export function nameFault(name) {
 }
 
 /**
+ * Why a write that only gives a stored view another place is refused, or null: the server judges its name and its
+ * `match` on every write of it (CLDMV/digby#156). This alone says that a view can't be written.
+ * @param {object} row - the stored view
+ * @returns {ViewError|null}
+ */
+export function orderWriteFault(row) {
+	const named = nameFault(row?.name);
+	if (named) return named;
+	const { fault, limit } = readMatch(row?.match);
+	return fault ?? limit;
+}
+
+/**
  * Normalize one stored row with the shape rules VR-2..VR-18 — no cross-row rules (§6.4 step 3). The caller skips a
  * failing row with a `BAD_STORED_VIEW` warning `{ id, rule }`; only a write outside validate can store one. This
  * module is host-free, so the pass, `check` and the rules share the one implementation (the r2 review's N2).

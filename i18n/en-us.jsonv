@@ -44,6 +44,7 @@
 		damagedChange: "This view is left out: a stored setting can't be used. Change what can't be used, then save.",
 		damagedSave: "This view is left out: a stored setting can't be used. Saving sends the values shown in place of what can't be used.",
 		looseWarningOfView: "View “{view}”: {message}",
+		moveBlocked: "{view} can't be moved past until it's repaired or deleted: something stored in it can't be used.",
 		versionChip: "v{version}",
 		notice: {
 			offline: "You are offline — the change saves when the connection returns.",

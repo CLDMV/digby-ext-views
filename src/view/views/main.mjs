@@ -34,7 +34,7 @@
  * paths — never `rules.mjs` (§2.5).
  */
 
-import { orderedRows, reorderWrites, draftFromRow, changedFields, defaultWrite, noticeState, rowShown, rowKey, splitWarnings, listenerOptions, testerFields, editorWarnings } from "./page.mjs";
+import { orderedRows, reorderWrites, moveBlocker, draftFromRow, changedFields, defaultWrite, noticeState, rowShown, rowKey, splitWarnings, listenerOptions, testerFields, editorWarnings } from "./page.mjs";
 import { validateDraft, liveWarnings } from "./warnings.mjs";
 import { isAnySources, listOf, nameFault, numberedViews, settingsFault } from "../../lib/limits.mjs";
 import { isNameTaken } from "../../lib/names.mjs";
@@ -412,7 +412,11 @@ export function render(host, ctx, mount) {
 	// (reorderWrites); the primitive reads the row's live place from the DOM at event time (rummage#1236), so
 	// `to.index` is the true target and the primitive announces the move.
 	const moveRow = (key, toIndex) => {
-		const items = reorderWrites(rows, key, toIndex).map((write) => ({ op: "update", id: write.id, fields: { order: write.order } }));
+		const writes = reorderWrites(rows, key, toIndex);
+		// Nothing is sent, so the list keeps its order.
+		const blocker = moveBlocker(rows, writes);
+		if (blocker !== null) return raise("write", t("moveBlocked", { view: blocker }));
+		const items = writes.map((write) => ({ op: "update", id: write.id, fields: { order: write.order } }));
 		// catch-exempt: the move writes' LOCAL rejection (§9.3 kind 5) — a page notice keyed by the code; the state stands; a server refusal never reaches a facade write (the row's record banner shows it).
 		return ctx.data.write("view", { scopeId: "", op: "batch", items }).then(() => settle("write"), (err) => pageNotice(err));
 	};
