@@ -23,7 +23,7 @@
 
 import { self } from "@cldmv/rummage/runtime";
 import { checkViews } from "../../lib/check.mjs";
-import { readSettingOf } from "../../lib/state.mjs";
+import { readStored } from "../../lib/state.mjs";
 import { askZones } from "../../lib/zones.mjs";
 
 /**
@@ -33,12 +33,9 @@ import { askZones } from "../../lib/zones.mjs";
  * @throws a fault — a rejected read propagates (§9.2)
  */
 export default async function check() {
-	const rows = await self.host.records.query("view");
-	const [defaultRow = null] = await self.host.records.query("view-default");
-	const publicRecursion = (await readSettingOf("publicRecursion")) === true;
-	const privateRanges = await readSettingOf("privateRanges");
+	const stored = await readStored((type) => self.host.records.query(type));
 	// The leaf is undefined when zones is not running or not installed.
 	const { references, unanswered } = await askZones(self.zones?.view?.references, (type) => self.host.records.declared(type));
-	const answer = checkViews({ rows, defaultRow, publicRecursion, privateRanges, references, unanswered });
+	const answer = checkViews({ ...stored, references, unanswered });
 	return { id: "check", ok: answer.ok, warnings: answer.warnings, forwards: answer.forwards };
 }

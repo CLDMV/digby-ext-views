@@ -53,8 +53,9 @@ export const CHECK_WARNING_CODES = Object.freeze([
  * @param {{ rows: object[], defaultRow: object|null, publicRecursion: boolean, privateRanges: unknown, references: Array<{ view: string, zones: string[], forwards: string[] }>|null, unanswered?: boolean }} input
  *   `references` is zones' `self.zones.view.references()` list (null when zones gave none); `unanswered` is true when
  *   zones is installed and gave none
- * @returns {{ ok: boolean, warnings: object[], forwards: Array<{ view: string, zone: string }>|null }} `forwards` is every
- *   forward zone `references` names for a view, warned about or not; null when there is no `references`
+ * @returns {{ ok: boolean, warnings: object[], forwards: Array<{ view: string, zone: string }>|null, classify: Function }} `forwards` is every
+ *   forward zone `references` names for a view, warned about or not; null when there is no `references`. `classify` is the
+ *   built classifier's, the one the pass would push for these inputs
  */
 export function checkViews({ rows, defaultRow, publicRecursion, privateRanges, references, unanswered }) {
 	const warnings = [];
@@ -133,5 +134,5 @@ export function checkViews({ rows, defaultRow, publicRecursion, privateRanges, r
 	}
 
 	// Slice 1 has no refusal-grade warning, so ok is always true (§9.2) — kept for the G13 operation shape.
-	return { ok: true, warnings, forwards };
+	return { ok: true, warnings, forwards, classify: built.classify };
 }

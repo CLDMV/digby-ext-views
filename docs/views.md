@@ -35,6 +35,19 @@ that entered through the composed api — capture what a stored closure needs du
 
 What `context.extensions.get("views")` returns. Document each method.
 
+### `leaving(change)` (CLDMV/digby#113)
+
+Says which busy devices would stop counting as inside (in an internal view that may use recursion) if a change were saved. It has to be asked before the write: afterwards those devices are outside already, and the answer is empty. It writes nothing and leaves the compiled snapshot alone.
+
+`change` is one of these, or a list of them taken in order:
+
+- `{ type: "view", op: "create" | "update", id, fields }`, judged by the rules of the write, so merged as the save would merge it
+- `{ type: "view", op: "delete", id }` (the rules for deleting are left to the write)
+- `{ type: "view-default", op, id, fields }`
+- `{ type: "setting", name, value }`, where `name` is `privateRanges` or `publicRecursion`
+
+The answer is the server's (`server.askers.leaving`): a list of `{ address, listener, asked, before, after }`, at most 64, with `before` and `after` as `{ view, internal, recursion }`. A change the write rules refuse is refused with the same code. Anything else that can't be judged, an unknown `id` included, is `BAD_VIEW` on `change`; it is never answered with an empty list. It is views' own leaf: not public, and there is no command of it.
+
 ## Removing a view and zones (CLDMV/digby#94)
 
 A removal asks zones which zones use the view. If zones is not installed, the removal goes through; a zones that rummage could not load at all (a broken manifest, a missing required extension, a platform it is not for) counts as not installed, because the host has no way to tell the two apart. If zones is installed but gives no list (it is switched off, not available in this app, blocked, or still starting), the removal is refused with `ZONES_UNAVAILABLE` on `name` and nothing is written; if it is switched off, switch it on, and remove the view again once zones is running. An app that marks zones as not available therefore refuses every removal but keeps the stored records whole. A call to zones that fails also fails the removal, with that failure's own error. The default view is still refused `DEFAULT_DELETE` first. `check()` is only a report: when an installed zones gives no list it cannot make the `DANGLING_ZONE_VIEW` and `FORWARD_VIEW_NO_RECURSION` reports, and says so with the warning `ZONES_UNAVAILABLE` (CLDMV/digby#96); without zones installed there is no such warning.

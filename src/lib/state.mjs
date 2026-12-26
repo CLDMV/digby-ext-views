@@ -65,6 +65,19 @@ export function readSettingOf(name) {
 }
 
 /**
+ * The stored views and the two settings they are judged by, as `checkViews` takes them.
+ * @param {(type: string) => Promise<object[]>} query - the store read (views' own partition)
+ * @returns {Promise<{ rows: object[], defaultRow: object|null, publicRecursion: boolean, privateRanges: unknown }>}
+ */
+export async function readStored(query) {
+	const rows = await query("view");
+	const [defaultRow = null] = await query("view-default");
+	const publicRecursion = (await readSettingOf("publicRecursion")) === true;
+	const privateRanges = await readSettingOf("privateRanges");
+	return { rows, defaultRow, publicRecursion, privateRanges };
+}
+
+/**
  * Capture the settings reader (the root leaf's activate, §6.1 step 3).
  * @param {(name: string) => Promise<unknown>} get
  * @returns {void}
