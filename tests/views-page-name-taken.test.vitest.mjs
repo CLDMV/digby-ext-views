@@ -26,7 +26,7 @@ describe("a new view with a name another view holds", () => {
 		const sheet = await until(() => document.querySelector(".hui-sheet--open"));
 		const host = part(document, "views-editor-name");
 		typeInto(host.querySelector("input") ?? host, "public");
-		// The sources are filled in too.
+		// The name alone rebuilds no warning; a change of the sources does.
 		const sources = await until(() => part(document, "views-editor-sources")?.querySelector("input"));
 		sources.focus();
 		typeInto(sources, "10.0.10.0/24");

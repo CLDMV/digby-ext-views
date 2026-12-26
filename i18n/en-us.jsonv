@@ -138,7 +138,7 @@
 			"UNREACHABLE_VIEW.ALL_SHADOWED": "Every source of this view loses to another view's — nothing reaches it.",
 			DANGLING_ZONE_VIEW: "Zone \"{zone}\" names this view, but the view is left out, so the zone does not reach it.",
 			FORWARD_VIEW_NO_RECURSION: "Zone \"{zone}\" forwards for this view, but the view serves no recursion, so it never will.",
-			"FORWARD_VIEW_NO_RECURSION.HELD": "Zone \"{zone}\" forwards for this view and recursion is switched on, but Digby holds it back because the view can be reached from the internet and recursion for the internet is switched off."
+			"FORWARD_VIEW_NO_RECURSION.HELD": "Zone \"{zone}\" forwards for this view and recursion is switched on, but Digby holds it back: the view isn't \"Internal only\", and recursion for the internet is switched off."
 		}
 	}
 }
