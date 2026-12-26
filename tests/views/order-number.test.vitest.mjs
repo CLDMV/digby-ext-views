@@ -63,6 +63,17 @@ describe.each([70.5, 1_000_001, -1, "70"])("a view whose order is %j", (bad) => 
 	});
 });
 
+describe("a stored row with no order", () => {
+	it("is renumbered with the list by a move", () => {
+		const rows = [row("a", 10), { ...row("bare"), rowVersion: 1 }, row("c", 30)];
+		expect(reorderWrites(limits.numberedViews(rows), "c", 1)).toEqual([
+			{ id: "bare", order: 10 },
+			{ id: "c", order: 20 },
+			{ id: "a", order: 30 }
+		]);
+	});
+});
+
 describe("the highest order there is", () => {
 	it("is what a new view beside it gets too, and a move renumbers the list", () => {
 		const rows = [row("a", 10), row("top", limits.ORDER_MAX), { ...row("too", limits.ORDER_MAX) }];
