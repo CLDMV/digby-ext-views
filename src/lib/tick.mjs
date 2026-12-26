@@ -99,19 +99,20 @@ export function createTick({ query, apply, push, served, limit = ASK_MS, readSet
 	const sync = () => writeStatus({ ...statusNow(), dirty, seedPending, pushPending });
 
 	/** What the server answers with: a version, null for none, `"unknown"` without a usable answer in time. */
-	const ask = () =>
-		new Promise((resolve) => {
+	const ask = () => {
+		// catch-exempt: a question to the server that fails answers "unknown", which the findings say in words
+		const said = new Promise((answered) => answered(served())).then(
+			(answer) => (answer?.views === null || Number.isInteger(answer?.views) ? answer.views : "unknown"),
+			() => "unknown"
+		);
+		return new Promise((resolve) => {
 			const timer = setTimeout(resolve, limit, "unknown");
-			const done = (value) => {
+			said.then((views) => {
 				clearTimeout(timer);
-				resolve(value);
-			};
-			new Promise((answered) => answered(served())).then(
-				(answer) => done(answer?.views === null || Number.isInteger(answer?.views) ? answer.views : "unknown"),
-				// catch-exempt: a question to the server that fails answers "unknown", which the findings say in words
-				() => done("unknown")
-			);
+				resolve(views);
+			});
 		});
+	};
 
 	/** Hands `write` what the server says, to write with the report it belongs to. */
 	const withServed = (write) => {
