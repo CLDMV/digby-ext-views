@@ -111,6 +111,11 @@ function leavingKey({ internal, recursion }) {
 	return recursion ? "limited" : "outside";
 }
 
+/** The question's title, as a key. Nobody loses names when all that happens to each address is that it counts as a stranger. */
+export function leavingTitle(named) {
+	return named.every((entry) => leavingKey(entry.after) === "limited") ? "leaving.strangers" : "leaving.title";
+}
+
 /**
  * The lines of the question before a save: one for each address `views.leaving` names, at most three, then how many more. An
  * address named on two listeners gets the line of the one it asked more on.

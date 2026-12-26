@@ -34,7 +34,7 @@
  * paths — never `rules.mjs` (§2.5).
  */
 
-import { orderedRows, reorderWrites, moveBlocker, draftFromRow, changedFields, defaultWrite, noticeState, rowShown, rowKey, splitWarnings, looseWords, listenerOptions, testerFields, editorWarnings, leavingLines } from "./page.mjs";
+import { orderedRows, reorderWrites, moveBlocker, draftFromRow, changedFields, defaultWrite, noticeState, rowShown, rowKey, splitWarnings, looseWords, listenerOptions, testerFields, editorWarnings, leavingLines, leavingTitle } from "./page.mjs";
 import { validateDraft, liveWarnings } from "./warnings.mjs";
 import { isAnySources, listOf, nameFault, numberedViews, orderWriteFault, settingsFault } from "../../lib/limits.mjs";
 import { isNameTaken } from "../../lib/names.mjs";
@@ -44,6 +44,14 @@ const WARN_DEBOUNCE_MS = 300;
 
 /** How long a save waits for the server to say which devices would lose their names. After that it goes ahead. */
 const LEAVING_WAIT_MS = 2000;
+
+/** Why the server gives no answer without the page saying so: the app itself says that it is offline, and only an
+ * administrator is told about devices, so anybody else has nothing to be told. */
+const LEAVING_QUIET = new Set(["offline", "PERMISSION_DENIED"]);
+
+/** Counts the choices of a default view. It outlives the page: a choice still being asked about when somebody leaves must
+ * not overwrite the one they make after coming back. */
+let choices = 0;
 
 /** The record types are declared ONCE per renderer session (the data facade's own rule — declare types in
  * activate, never per render; the r2 review's nit): a re-register on every open of the page would pile sources. */
@@ -510,35 +518,40 @@ export function render(host, ctx, mount) {
 
 	/**
 	 * Whether to go on with a save. It asks the person only when the server names devices; when there is no answer to be had,
-	 * the save goes ahead.
+	 * the save goes ahead. Leaving the page doesn't take a save back. Only the question can't be asked then, so when devices
+	 * are named nothing is written, and a notification says so.
 	 * @param {object} change - what is about to be written, as `views.leaving` takes it
-	 * @param {() => boolean} wanted - whether the save is still wanted: the page is there and nothing has taken its place
+	 * @param {string} view - the view's name, for that notification
+	 * @param {() => boolean} [replaced] - whether a newer choice has taken its place
 	 */
-	const mayLeave = async (change, wanted) => {
+	const mayLeave = async (change, view, replaced = () => false) => {
 		settle("leaving");
 		let timer;
 		const late = new Promise((done) => (timer = setTimeout(done, LEAVING_WAIT_MS, null)));
 		const [answer] = await Promise.allSettled([Promise.race([ctx.data.online("views.leaving", change), late])]);
 		clearTimeout(timer);
-		if (!wanted()) return false;
+		if (replaced()) return false;
 		const named = answer.status === "fulfilled" ? answer.value : null;
 		if (!Array.isArray(named)) {
-			// Being offline, the app says itself.
-			if (answer.reason?.code !== "offline") raise("leaving", t("leaving.unchecked"));
+			if (!LEAVING_QUIET.has(answer.reason?.code)) raise("leaving", t("leaving.unchecked"));
 			return true;
 		}
 		if (named.length === 0) return true;
-		const yes = await ctx.extensions.get("modal").confirm(leavingBody(named), { title: t("leaving.title"), confirmLabel: t("leaving.confirm"), cancelLabel: t("leaving.cancel") });
-		return yes && wanted();
+		if (!root.isConnected) {
+			// No address in it: a notification is kept on the device.
+			ctx.notifications.notify({ level: "warn", title: t(`leaving.unsaved.${change.type}`, { view }), message: t("leaving.unsaved.why"), source: t("displayName") });
+			return false;
+		}
+		const yes = await ctx.extensions.get("modal").confirm(leavingBody(named), { title: t(leavingTitle(named)), confirmLabel: t("leaving.confirm"), cancelLabel: t("leaving.cancel") });
+		return yes && !replaced();
 	};
 
 	// Only the last default chosen is written: one still being asked about is dropped.
-	let choices = 0;
 	const setDefault = async (view) => {
 		const choice = ++choices;
-		const wanted = () => root.isConnected && choice === choices;
-		if (!(await mayLeave({ type: "view-default", ...defaultWrite(defaultRow, view) }, wanted))) {
-			if (wanted()) paintDefault(); // the picker shows the stored view again
+		const replaced = () => choice !== choices;
+		if (!(await mayLeave({ type: "view-default", ...defaultWrite(defaultRow, view) }, view, replaced))) {
+			if (!replaced()) paintDefault(); // the picker shows the stored view again
 			return;
 		}
 		const write = defaultWrite(defaultRow, view);
@@ -743,7 +756,7 @@ export function render(host, ctx, mount) {
 		if (refs.existing && Object.keys(change.fields).length === 0) return true;
 		// The form takes nothing in while the answer is on its way: what was typed then would not be in `change`.
 		refs.body.toggleAttribute("inert", true);
-		const go = await mayLeave(change, () => root.isConnected && editorRefs === refs);
+		const go = await mayLeave(change, refs.draft.name);
 		refs.body.toggleAttribute("inert", false);
 		if (!go) return false; // the form keeps what was typed
 		if (refs.existing) await records.update(change.id, change.fields);
