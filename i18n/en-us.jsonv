@@ -128,13 +128,19 @@
 		no: "no",
 		leaving: {
 			title: "Some devices would lose their names",
+			strangers: "Some devices would count as strangers",
 			confirm: "Save anyway",
 			cancel: "Cancel",
 			outside: "{address} asked {asked} questions in the last 10 minutes. After this change it counts as a stranger, and names on the internet fail for every device behind it.",
 			recursion: "{address} asked {asked} questions in the last 10 minutes. After this change its view can't look up names on the internet, so they fail for every device behind it.",
 			limited: "{address} asked {asked} questions in the last 10 minutes. After this change it counts as a stranger: it can ask less at once and sees no private names.",
 			more: "and {count} more",
-			unchecked: "Couldn't check whether any device would lose its names."
+			unchecked: "Couldn't check whether any device would lose its names.",
+			unsaved: {
+				view: "The view “{view}” wasn't saved",
+				"view-default": "“{view}” wasn't made the default view",
+				why: "You left the page before Digby could ask you: this change affects devices that are busy now. To decide, make the change again and stay on the page."
+			}
 		},
 		field: {
 			BAD_NAME: "\"{value}\" is not a view name: 1-32 characters, a lowercase letter first, no trailing hyphen",

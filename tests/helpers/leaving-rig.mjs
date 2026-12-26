@@ -95,5 +95,21 @@ export async function newView(page, name, source) {
 	await until(() => part(document, "views-editor-sources").textContent.includes(source));
 }
 
+/** Every notification the app is given from now on. */
+export function notifications(rig) {
+	const given = [];
+	rig.r.context.notifications.registerProvider({ notify: (notification) => given.push(notification) });
+	return given;
+}
+export const WHY_UNSAVED = "You left the page before Digby could ask you: this change affects devices that are busy now. To decide, make the change again and stay on the page.";
+
+/** Leave the page, if that hasn't happened yet, and come back to it. */
+export async function reopen(rig) {
+	rig.r.unmount(rig.page);
+	await until(() => rig.outbox().length === 0);
+	rig.page = await rig.r.render("views.main");
+	await until(() => names(rig.page).length === rig.rows("view").length);
+}
+
 export const viewNamed = (rig, name) => rig.rows("view").find((row) => row.name === name);
 export const listed = (rig) => names(rig.page);

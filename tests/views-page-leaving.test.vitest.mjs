@@ -18,15 +18,17 @@
  * that is never held up when the question has no answer. Rows C1, C2, C3, C5, C6, C7 and C9 of the brief.
  */
 
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createViewsRig, fourViews, until, names, notices, typeInto } from "./helpers/views-rig.mjs";
-import { entry, standIn, held, delivered, question, sentences, answerWith, sheetOpen, saving, save, description, openEditor, newView, viewNamed } from "./helpers/leaving-rig.mjs";
+import { entry, standIn, held, delivered, question, sentences, answerWith, sheetOpen, saving, save, description, openEditor, newView, viewNamed, notifications, reopen, WHY_UNSAVED } from "./helpers/leaving-rig.mjs";
 
 const server = standIn();
 let rig;
+let notified;
 beforeAll(async () => {
 	rig = await createViewsRig({ boot: false, before: fourViews, stub: server.stub });
 	await until(() => names(rig.page).length === 4);
+	notified = notifications(rig);
 }, 300_000);
 afterAll(() => rig?.close());
 
@@ -131,10 +133,18 @@ describe("the question before a save in the editor", () => {
 		]);
 		answerWith("Cancel");
 		await until(() => !question() && !saving());
-		// the page goes with its editor, so that the next row starts clean
-		rig.r.unmount(rig.page);
-		rig.page = await rig.r.render("views.main");
-		await until(() => names(rig.page).length === 5);
+		await reopen(rig); // the page goes with its editor, so that the next row starts clean
+	});
+
+	it("C9 has a title of its own when everybody named keeps their names", async () => {
+		server.say(() => [entry("10.0.10.3", 80, { view: "public", internal: false, recursion: true })]);
+		await saveDescription("the attic");
+		await until(question);
+		expect(question().textContent).toContain("Some devices would count as strangers");
+		expect(question().textContent).not.toContain("Some devices would lose their names");
+		answerWith("Cancel");
+		await until(() => !question() && !saving());
+		await reopen(rig);
 	});
 });
 
@@ -162,6 +172,17 @@ describe("a question with no answer", () => {
 		server.say(() => []);
 		await savedUnasked("checked");
 		await written("checked");
+		expect(notices(rig.page)).not.toContain(UNCHECKED);
+	});
+
+	it("C5 for somebody who isn't an administrator, saves and says nothing about the check", async () => {
+		server.say(() => {
+			throw Object.assign(new Error("for administrators"), { code: "PERMISSION_DENIED" });
+		});
+		await savedUnasked("no administrator");
+		await written("no administrator");
+		expect(alpha().description).toBe("no administrator");
+		expect(server.asked.length).toBe(1);
 		expect(notices(rig.page)).not.toContain(UNCHECKED);
 	});
 
@@ -198,17 +219,63 @@ describe("a question with no answer", () => {
 		expect(alpha().rowVersion).toBe(before + 1);
 		expect(question()).toBe(null);
 	});
+});
 
-	it("C7 writes and shows nothing once the page is gone", async () => {
-		const before = stored();
+describe("a page that is left before the save is through", () => {
+	/** Press Save, leave the page while the server is asked, and only then let `answer` come. */
+	async function leaveWhileAsking(text, answer) {
+		notified.length = 0;
 		const slow = held();
-		server.say(() => slow.answer);
-		await saveDescription("gone");
+		server.say(() => slow.answer.then(answer));
+		await saveDescription(text);
 		await until(() => server.asked.length === 1);
+		expect(server.asked.length, "the save is being asked about").toBe(1);
 		rig.r.unmount(rig.page);
-		slow.give([entry("10.0.10.1")]);
+		slow.give();
 		await delivered();
-		expect(question()).toBe(null);
+		expect(question(), "nobody is there to be asked").toBe(null);
+	}
+	beforeEach(async () => {
+		if (!rig.page.isConnected) await reopen(rig);
+	});
+
+	it("C7 writes once when nobody is named", async () => {
+		const before = alpha().rowVersion;
+		await leaveWhileAsking("left, nobody named", () => []);
+		await written("left, nobody named");
+		expect(alpha()).toMatchObject({ description: "left, nobody named", rowVersion: before + 1 });
+		expect(notified).toEqual([]);
+	});
+
+	it("C7 writes once when the check fails", async () => {
+		const before = alpha().rowVersion;
+		await leaveWhileAsking("left, not checked", () => {
+			throw new Error("refused");
+		});
+		await written("left, not checked");
+		expect(alpha()).toMatchObject({ description: "left, not checked", rowVersion: before + 1 });
+		expect(notified).toEqual([]);
+	});
+
+	it("C7 writes nothing when devices are named, and a notification says so without an address", async () => {
+		const before = stored();
+		await leaveWhileAsking("left, devices named", () => [entry("10.0.10.1")]);
 		expect(stored()).toEqual(before);
+		expect(notified).toMatchObject([{ level: "warn", title: "The view “alpha” wasn't saved", message: WHY_UNSAVED }]);
+		expect(JSON.stringify(notified)).not.toContain("10.0.10.1");
+	});
+
+	it("C7 still takes the answer to a question that was open already", async () => {
+		const before = alpha().rowVersion;
+		notified.length = 0;
+		server.say(() => [entry("10.0.10.1")]);
+		await saveDescription("left, asked before");
+		expect(await until(question), "the page asks").toBeTruthy();
+		rig.r.unmount(rig.page);
+		answerWith("Save anyway");
+		await written("left, asked before");
+		expect(alpha()).toMatchObject({ description: "left, asked before", rowVersion: before + 1 });
+		expect(question()).toBe(null);
+		expect(notified).toEqual([]);
 	});
 });

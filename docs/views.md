@@ -54,7 +54,9 @@ The page asks before it saves in the view editor and before it takes another def
 
 While the editor waits for the answer, its form takes no input.
 
-The question never holds up a save. When the device is offline, the command is refused or fails, or nothing has answered after 2 seconds, the save goes ahead. Except when offline, the page then says that it couldn't check.
+The question never holds up a save. When the device is offline, the command is refused or fails, or nothing has answered after 2 seconds, the save goes ahead. The page then says that it couldn't check, but not when it is offline, and not to somebody who isn't an administrator.
+
+Leaving the page doesn't take a save back. If the answer comes after that and names nobody, or none comes, the change is written. If it names devices, nothing is written, because nobody can be asked any more, and a notification says so. A question that is already open can still be answered. Of two choices of a default view only the last is written, also when the page was left and opened again in between.
 
 The page doesn't ask before a view is moved, which shows at once and is taken back with one key, and can't ask before `privateRanges` or `publicRecursion` is changed, which happens on the settings page.
 
