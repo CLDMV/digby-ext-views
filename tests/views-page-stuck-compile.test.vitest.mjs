@@ -70,7 +70,7 @@ describe("the watch job", () => {
 		let answer;
 		let entered;
 		const held = new Promise((resolve) => (entered = resolve));
-		const off = rig.t.fault("host.records.query", { answer: () => new Promise((resolve, reject) => ((answer = { resolve, reject }), entered())), when: (_args, { caller }) => caller === "@cldmv/digby-ext-views" });
+		const off = rig.t.fault("host.records.query", { answer: () => new Promise((resolve, reject) => ((answer = { resolve, reject }), entered())), promise: true, when: (_args, { caller }) => caller === "@cldmv/digby-ext-views" });
 		try {
 			const pending = rig.t.api.views.compile();
 			const outcome = pending.then(

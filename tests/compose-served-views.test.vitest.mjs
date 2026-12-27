@@ -86,7 +86,7 @@ describe("views restarted alone, beside a server that has its views", () => {
 		let answer;
 		let off;
 		const held = new Promise((resolve) => (entered = resolve));
-		await restartViews(t, () => (off = t.fault("host.records.query", { answer: () => new Promise((_resolve, reject) => ((answer = reject), entered())), when: ofViews })));
+		await restartViews(t, () => (off = t.fault("host.records.query", { answer: () => new Promise((_resolve, reject) => ((answer = reject), entered())), promise: true, when: ofViews })));
 		try {
 			const pending = run(t);
 			await held;
