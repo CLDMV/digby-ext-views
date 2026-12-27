@@ -21,7 +21,8 @@ describe("rummage.manifest.mjs live state and online operations (§8.2)", () => 
 
 	it("declares only the online operations whose commands exist", () => {
 		expect(manifest.online).toEqual({
-			"views.classify": { reason: "Answers from the classifier compiled on the server" }
+			"views.classify": { reason: "Answers from the classifier compiled on the server" },
+			"views.leaving": { reason: "Asks the server which addresses are busy now" }
 		});
 	});
 });
