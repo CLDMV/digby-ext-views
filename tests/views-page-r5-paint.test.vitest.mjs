@@ -33,7 +33,7 @@ describe("a paint that throws", () => {
 		expect(unhandled).toEqual([]);
 		expect(notices(rig.page).join(" ")).toContain("Part of this page could not be drawn.");
 		rig.r.stub("views.check", null);
-		await rig.t.storage.settings.set("digby.views", "publicRecursion", true);
+		await rig.t.storage.settings.set("digby.views", "privateRanges", ["10.0.0.0/8"]);
 		await rig.t.scheduler.run("digby-ext-views.compile.changed");
 		await rig.r.catchUp();
 		await until(() => names(rig.page).length === 3 && notices(rig.page).length === 0);

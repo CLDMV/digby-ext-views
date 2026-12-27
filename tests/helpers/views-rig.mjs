@@ -34,7 +34,7 @@ const rummageDir = path.dirname(req.resolve("@cldmv/rummage/package.json"));
  */
 export async function createViewsRig({ boot = true, before, offline = false, stub = {}, publicRecursion } = {}) {
 	const dom = await installTestDom({ url: "http://digby.test/" });
-	const t = await composeTestHost({ ext: new URL("../..", import.meta.url), packages: [storeDir, sqliteDir, serverDir, zonesDir], store: "sqlite", app: "digby", actions: ACTIONS, overrides: { "@cldmv/digby-ext-views": { settings: { privateRanges: { default: await seedFixture() } } } } });
+	const t = await composeTestHost({ ext: new URL("../..", import.meta.url), packages: [storeDir, sqliteDir, serverDir, zonesDir], store: "sqlite", app: "digby", actions: ACTIONS, overrides: { "digby.views": { settings: { privateRanges: { default: await seedFixture() } } } } });
 	const apply = (mutation) => t.as(ANN).invoke("records.apply", { opId: UUID.TB().toString(), ...mutation });
 	if (before) await before({ t, apply });
 	if (boot) await t.scheduler.run("digby-ext-views.compile.boot");
