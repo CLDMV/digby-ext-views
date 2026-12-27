@@ -58,7 +58,7 @@ describe("the first default, waiting for the server", () => {
 		expect(off()).toEqual([true, true, true, true, true]);
 		release();
 		await caughtUp;
-		await until(() => !pickerOff(rig.page) && rig.outbox().length === 0);
+		await until(() => !pickerOff(rig.page) && rig.outbox().length === 0 && notices(rig.page).length === 0);
 		expect(stored()).toEqual(["alpha"]);
 		expect(pickerOff(rig.page)).toBe(false);
 		expect(off()).toEqual([false, false, false, false, false]);
