@@ -51,5 +51,7 @@ describe("the warnings about the private ranges", () => {
 			expect(views.warning[`${code}.${reason}`]).toEqual(expect.stringMatching(/\S/));
 		}
 		expect(looseWords({ code: "NO_DEFAULT" })).toBeNull();
+		expect(looseWords({ code: "BAD_PRIVATE_RANGE" }), "no reason given").toBeNull();
+		expect(looseWords({ code: "BAD_PRIVATE_RANGE", reason: "A_LATER_REASON", index: 4 })).toBeNull();
 	});
 });

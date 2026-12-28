@@ -219,8 +219,8 @@ export function testerFields(answer) {
 	];
 }
 
-/** The warnings shown above the list in the page's own words and not the server's (CLDMV/digby#158). */
-const PAGE_WORDED = new Set(["BAD_PRIVATE_RANGE", "NO_PRIVATE_RANGES"]);
+/** The warnings, with their reasons, shown above the list in the page's own words and not the server's (CLDMV/digby#158). */
+const PAGE_WORDED = new Set(["NO_PRIVATE_RANGES.EMPTY", "BAD_PRIVATE_RANGE.NOT_A_LIST", "BAD_PRIVATE_RANGE.PARSE", "BAD_PRIVATE_RANGE.LIMIT"]);
 
 /**
  * The page's text for such a warning, or null where the server's message is shown.
@@ -228,7 +228,8 @@ const PAGE_WORDED = new Set(["BAD_PRIVATE_RANGE", "NO_PRIVATE_RANGES"]);
  * @returns {{ key: string, values: { entry: number } }|null} `entry` is the range's place in the list, from 1
  */
 export function looseWords(warning) {
-	return PAGE_WORDED.has(warning.code) ? { key: `warning.${warning.code}.${warning.reason}`, values: { entry: (warning.index ?? 0) + 1 } } : null;
+	const worded = `${warning.code}.${warning.reason}`;
+	return PAGE_WORDED.has(worded) ? { key: `warning.${worded}`, values: { entry: (warning.index ?? 0) + 1 } } : null;
 }
 
 /** The EDITOR's warnings (§15.2, the r2 review's should-fix): only the editor codes ABOUT THE DRAFT — every code a row
