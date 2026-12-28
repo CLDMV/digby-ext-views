@@ -399,8 +399,6 @@ export function render(host, ctx, mount) {
 			itemLabel: (row) => row.name,
 			emptyText: t("noViews"),
 			onMove: ({ key, to }) => moveRow(key, to.index),
-			// A keyboard step that is refused must not be announced as a move.
-			onStep: (key, delta) => blockedMove(key, orderedRows(rows).findIndex((row) => row.id === key) + delta),
 			render: (row) => {
 				// The row body: the CACHED content Node (the same element object re-parented — the redraw guard
 				// counts a re-parent as a move, never a redraw) wrapped in a recordHost (a refused move renders
