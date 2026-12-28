@@ -35,7 +35,9 @@ const damage = (t, id, fields) => {
 	t.storage.raw.prepare(`UPDATE store__records SET data = ? WHERE id = ?`).run(JSON.stringify({ ...JSON.parse(data), ...fields }), id);
 };
 beforeAll(async () => {
+	// The boot job's own timer may have fired while the views are created. Each test compiles where it needs to.
 	rig = await createViewsRig({
+		boot: false,
 		before: async ({ t, apply }) => {
 			for (const name of [...CASES.map(([n]) => n), "healthy", "later", "unlisted", "doubled", "misnamed", "widened"]) {
 				const id = UUID.TB().toString();

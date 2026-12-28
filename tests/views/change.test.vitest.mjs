@@ -78,8 +78,8 @@ describe("withChange", () => {
 		const { withChange } = await load();
 		const held = state();
 		const before = structuredClone(held);
-		const made = withChange(held, { type: "view", op: "create", id: "id-guest", fields: { name: "guest", match: { sources: ["10.0.20.7/24"] } } });
-		expect(made.rows.at(-1)).toEqual({ ...view("guest", { sources: ["10.0.20.0/24"] }), order: made.rows.at(-1).order });
+		const made = withChange(held, { type: "view", op: "create", id: "id-guest", fields: { name: "guest", match: { sources: ["2001:DB8:20::/48"] } } });
+		expect(made.rows.at(-1)).toEqual({ ...view("guest", { sources: ["2001:db8:20::/48"] }), order: made.rows.at(-1).order });
 		expect(made.rows.at(-1).order).toBeGreaterThan(100);
 		expect(withChange(held, { type: "view", op: "delete", id: "id-home" }).rows.map((row) => row.name)).toEqual(["public"]);
 		// `home` serves recursion, so it can be the default only while the switch is on
