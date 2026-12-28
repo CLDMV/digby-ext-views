@@ -39,12 +39,13 @@ let made;
 let home;
 let fixture;
 
-/** A compile pass that starts after this call, and its push. A write's own notice can come in after that pass: go on until none is left. */
+/** A compile pass that starts after this call, and its push. A write's own notice can come in after that pass: wait for it, and go on until none is left. */
 async function settled() {
 	for (let pass = 0; pass < 5; pass++) {
 		const done = t.api.views.compile();
 		await t.scheduler.run("digby-ext-views.compile.changed");
 		await done;
+		await t.actions.idle();
 		if (!(await t.api.views.status()).dirty) return;
 	}
 	throw new Error("the views were still changing after 5 passes");
